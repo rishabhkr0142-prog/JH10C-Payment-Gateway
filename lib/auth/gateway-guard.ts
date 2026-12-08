@@ -6,8 +6,19 @@ import {
   hashApiKey,
   looksLikeApiKey,
 } from "@/lib/auth/gateway-crypto";
-import { MERCHANT_COOKIE_NAME, verifyMerchantToken } from "@/lib/auth/merchant-session";
-import { findMerchantByApiKeyHash, type MerchantDocumentWithId } from "@/lib/models/merchants";
+import {
+  MERCHANT_COOKIE_NAME,
+  verifyMerchantToken,
+} from "@/lib/auth/merchant-session";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/token";
+import {
+  findMerchantByApiKeyHash,
+  findMerchantByDiscordId,
+  findMerchantById,
+  merchantIdString,
+  resolveMerchantStatus,
+  type MerchantDocumentWithId,
+} from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
 import { writeAudit } from "@/lib/models/audit";
 
@@ -55,10 +66,31 @@ export async function requireApiKey(request: Request): Promise<ApiKeyResult> {
 
     // Constant-time comparison even though the lookup was by hash: this guards
     // against a future refactor that fetches by prefix instead.
-    if (!merchant || !digestsMatch(merchant.apiKeyHash, presentedHash)) {
+    if (!merchant || !merchant.apiKeyHash || !digestsMatch(merchant.apiKeyHash, presentedHash)) {
       return {
         ok: false,
         response: NextResponse.json({ error: "Invalid API key." }, { status: 401 }),
+      };
+    }
+
+    const status = resolveMerchantStatus(merchant);
+    if (status !== "approved") {
+      await auditAuthFailure(
+        request,
+        `merchant.api_key.blocked_${status}`,
+        merchantIdString(merchant),
+      );
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error:
+              status === "suspended"
+                ? "Merchant account is suspended."
+                : "Merchant account is not approved.",
+          },
+          { status: 403 },
+        ),
       };
     }
 
@@ -76,6 +108,7 @@ export interface CookieResult {
   ok: boolean;
   response?: NextResponse;
   merchantId?: string;
+  merchant?: MerchantDocumentWithId;
 }
 
 function readCookie(request: Request, name: string): string | undefined {
@@ -89,17 +122,39 @@ function readCookie(request: Request, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Resolves the signed-in merchant from EITHER the `upg_merchant` cookie OR
+ * the linked Discord `jh10c_session` cookie.
+ */
 export async function requireMerchantCookie(request: Request): Promise<CookieResult> {
-  const session = await verifyMerchantToken(readCookie(request, MERCHANT_COOKIE_NAME));
+  const [merchantSession, discordSession] = await Promise.all([
+    verifyMerchantToken(readCookie(request, MERCHANT_COOKIE_NAME)),
+    verifySessionToken(readCookie(request, SESSION_COOKIE_NAME)),
+  ]);
 
-  if (!session) {
+  if (!merchantSession && !discordSession) {
     return {
       ok: false,
       response: NextResponse.json({ error: "Not signed in." }, { status: 401 }),
     };
   }
 
-  return { ok: true, merchantId: session.merchantId };
+  let merchant: MerchantDocumentWithId | null = null;
+  if (merchantSession) {
+    merchant = await findMerchantById(merchantSession.merchantId);
+  }
+  if (!merchant && discordSession) {
+    merchant = await findMerchantByDiscordId(discordSession.discordId);
+  }
+
+  if (!merchant) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Merchant account not found." }, { status: 404 }),
+    };
+  }
+
+  return { ok: true, merchantId: merchantIdString(merchant), merchant };
 }
 
 /** Same-origin check — identical contract to the admin guard. */
@@ -131,11 +186,31 @@ export function requireSameOrigin(request: Request): { ok: boolean; response?: N
   return { ok: true };
 }
 
-/** Origin first, then the cookie session. For dashboard mutations. */
+/** Origin first, then approved merchant check. Blocks pending/rejected/suspended accounts. */
 export async function guardMerchantMutation(request: Request): Promise<CookieResult> {
   const origin = requireSameOrigin(request);
   if (!origin.ok) return origin;
-  return requireMerchantCookie(request);
+
+  const cookie = await requireMerchantCookie(request);
+  if (!cookie.ok || !cookie.merchant) return cookie;
+
+  const status = resolveMerchantStatus(cookie.merchant);
+  if (status !== "approved") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            status === "suspended"
+              ? "Your merchant account is suspended."
+              : "Your merchant account is not approved yet.",
+        },
+        { status: 403 },
+      ),
+    };
+  }
+
+  return cookie;
 }
 
 /** Records a rejected API call without leaking the key into the log. */

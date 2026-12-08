@@ -13,6 +13,7 @@ export const RATE_LIMITS = {
   },
   signup: {
     perIp: { limit: 5, windowSeconds: 60 * 60 },
+    perDiscord: { limit: 3, windowSeconds: 60 * 60 },
     perEmail: { limit: 3, windowSeconds: 60 * 60 },
   },
   /** Stage 4 uses these. */
@@ -45,6 +46,10 @@ export function loginKeyEmail(email: string): string {
 
 export function signupKeyIp(ip: string): string {
   return `signup:ip:${ip}`;
+}
+
+export function signupKeyDiscord(discordId: string): string {
+  return `signup:discord:${discordId}`;
 }
 
 export function signupKeyEmail(email: string): string {

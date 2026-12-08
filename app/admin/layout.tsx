@@ -4,6 +4,7 @@ import { ADMIN_SIDEBAR_ITEMS } from "@/lib/console-nav";
 import { requireAdminSession } from "@/lib/auth/guard";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import type { Viewer } from "@/lib/auth/client";
+import { countPendingMerchants } from "@/lib/models/merchants";
 import { getSiteSettings } from "@/lib/data";
 
 /**
@@ -21,10 +22,17 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const [session, settings] = await Promise.all([
+  const [session, settings, pendingMerchants] = await Promise.all([
     requireAdminSession("/admin"),
     getSiteSettings(),
+    countPendingMerchants().catch(() => 0),
   ]);
+
+  const items = ADMIN_SIDEBAR_ITEMS.map((item) =>
+    item.href === "/admin/merchants" && pendingMerchants > 0
+      ? { ...item, badge: `${pendingMerchants} pending` }
+      : item,
+  );
 
   const viewer: Viewer = {
     discordId: session.discordId,
@@ -38,7 +46,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <ConsoleShell
       siteName={settings?.siteName ?? "UPI PAYGATE"}
       groupLabel="Admin"
-      items={ADMIN_SIDEBAR_ITEMS}
+      items={items}
       viewer={viewer}
       roleLabel="Owner · Admin"
     >

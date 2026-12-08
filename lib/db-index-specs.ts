@@ -66,9 +66,24 @@ export const INDEX_SPECS: IndexSpec[] = [
   },
   {
     collection: "merchants",
+    name: "merchant_discord_id_unique",
+    keys: { discordId: 1 },
+    unique: true,
+    // Partial so legacy pre-approval merchants without discordId do not collide.
+    partialFilterExpression: { discordId: { $type: "string" } },
+  },
+  {
+    collection: "merchants",
     name: "merchant_inbox_unique",
     keys: { inboxId: 1 },
     unique: true,
+    // Partial so pending/rejected requests (`inboxId: null`) do not collide.
+    partialFilterExpression: { inboxId: { $type: "string" } },
+  },
+  {
+    collection: "merchants",
+    name: "merchant_status_requested",
+    keys: { status: 1, requestedAt: -1 },
   },
 
   // ------------------------------------------------------------------- payments
@@ -174,7 +189,8 @@ export const INDEX_SPECS: IndexSpec[] = [
   },
 ];
 
-/** Idempotent: `createIndex` is a no-op when an identical index already exists. */
+/** Idempotent: `createIndex` is a no-op when an identical index already exists,
+ *  and upgrades conflicting options (e.g. converting to a partial filter) safely. */
 export async function applyIndexSpecs(db: Db): Promise<string[]> {
   const created: string[] = [];
 
@@ -184,7 +200,21 @@ export async function applyIndexSpecs(db: Db): Promise<string[]> {
     if (spec.partialFilterExpression) options.partialFilterExpression = spec.partialFilterExpression;
     if (typeof spec.expireAfterSeconds === "number") options.expireAfterSeconds = spec.expireAfterSeconds;
 
-    await db.collection(spec.collection).createIndex(spec.keys, options);
+    const coll = db.collection(spec.collection);
+    try {
+      await coll.createIndex(spec.keys, options);
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { code?: number }).code
+          : undefined;
+      if (code === 85 || code === 86) {
+        await coll.dropIndex(spec.name);
+        await coll.createIndex(spec.keys, options);
+      } else {
+        throw error;
+      }
+    }
     created.push(`${spec.collection}.${spec.name}`);
   }
 

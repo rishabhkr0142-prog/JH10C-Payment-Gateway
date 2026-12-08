@@ -13,7 +13,9 @@
     "cleanup:fake": "node --env-file-if-exists=.env.local scripts/cleanup-fake-data.ts",
     "cleanup:fake:prod": "node --env-file-if-exists=.env.production.local scripts/cleanup-fake-data.ts",
     "db:indexes": "node --env-file-if-exists=.env.local scripts/ensure-indexes.ts",
-    "db:indexes:prod": "node --env-file-if-exists=.env.production.local scripts/ensure-indexes.ts"
+    "db:indexes:prod": "node --env-file-if-exists=.env.production.local scripts/ensure-indexes.ts",
+    "migrate:merchant-status": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/migrate-merchant-status.ts",
+    "migrate:merchant-status:prod": "node --env-file-if-exists=.env.production.local scripts/migrate-merchant-status.ts"
   },
   "engines": {
     "node": ">=20.11"

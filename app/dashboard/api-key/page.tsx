@@ -23,7 +23,11 @@ export default async function DashboardApiKeyPage() {
       />
 
       {merchant ? (
-        <CredentialsPanel apiKeyPrefix={merchant.apiKeyPrefix} mode={merchant.mode} />
+        <CredentialsPanel
+          apiKeyPrefix={merchant.apiKeyPrefix}
+          mode={merchant.mode}
+          hasInitialKey={Boolean(merchant.initialApiKeySealed)}
+        />
       ) : (
         <MerchantAccountRequired feature="your merchant API key" />
       )}

@@ -15,16 +15,44 @@ import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
 export function CredentialsPanel({
   apiKeyPrefix,
   mode,
+  hasInitialKey = false,
 }: {
   apiKeyPrefix: string;
   mode: "test" | "live";
+  hasInitialKey?: boolean;
 }) {
   const router = useRouter();
 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [initialAvailable, setInitialAvailable] = useState(hasInitialKey);
   const [error, setError] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
+
+  async function claimInitial() {
+    setClaiming(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/merchant/api-key/claim", { method: "POST" });
+      const data = (await response.json().catch(() => ({}))) as { apiKey?: string; error?: string };
+
+      if (!response.ok || !data.apiKey) {
+        setError(data.error ?? "Could not reveal initial API key.");
+        setInitialAvailable(false);
+        return;
+      }
+
+      setNewKey(data.apiKey);
+      setInitialAvailable(false);
+      router.refresh();
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setClaiming(false);
+    }
+  }
 
   async function rotate() {
     setBusy(true);
@@ -40,6 +68,7 @@ export function CredentialsPanel({
       }
 
       setNewKey(data.apiKey);
+      setInitialAvailable(false);
       setConfirming(false);
       router.refresh();
     } catch {
@@ -66,9 +95,24 @@ export function CredentialsPanel({
       </header>
 
       <div className="mt-4 space-y-3">
+        {initialAvailable && !newKey ? (
+          <div className="ds-input space-y-2.5 border border-accent/40 bg-accent-soft p-3.5">
+            <p className="text-[12.5px] font-medium text-fg">
+              Account approved — reveal your initial API key
+            </p>
+            <p className="text-[11.5px] leading-relaxed text-fg-muted">
+              Your API key was generated when an administrator approved your request. Click below to
+              view and copy it once.
+            </p>
+            <Button variant="primary" size="sm" onClick={claimInitial} disabled={claiming}>
+              {claiming ? "Revealing…" : "Reveal API key (one-time)"}
+            </Button>
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-2">
           <code className="ds-input min-w-0 flex-1 overflow-x-auto whitespace-nowrap border border-line bg-surface px-3 py-2.5 font-mono text-[12px] text-fg-muted">
-            {apiKeyPrefix}••••••••••••••••
+            {apiKeyPrefix ? `${apiKeyPrefix}••••••••••••••••` : "••••••••••••••••"}
           </code>
         </div>
 

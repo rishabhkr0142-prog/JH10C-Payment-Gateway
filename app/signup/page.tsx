@@ -1,32 +1,103 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthShell } from "@/components/merchant/auth-shell";
 import { SignupForm } from "@/components/merchant/signup-form";
-import Link from "next/link";
+import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
+import { Button } from "@/components/ui/button";
+import { DiscordIcon } from "@/components/ui/icons";
+import { getAuthSession } from "@/lib/auth/guard";
+import { getSiteSettings } from "@/lib/data";
+import {
+  findMerchantByDiscordId,
+  resolveMerchantStatus,
+  toMerchantView,
+} from "@/lib/models/merchants";
 
 /**
- * /signup — merchant account creation.
+ * /signup — admin-approved merchant onboarding request.
  *
- * Middleware already bounces signed-in merchants to /dashboard, so this page
- * only renders for anonymous visitors.
+ * Requires a signed-in Discord session so every merchant account is linked to a
+ * unique Discord ID. If the user already has a request on file, their current
+ * status is shown instead of the form (approved accounts redirect to /dashboard).
  */
 export const metadata: Metadata = {
-  title: "Create a merchant account",
-  description: "Start accepting UPI payments with automatic verification.",
+  title: "Request merchant access",
+  description: "Apply for a UPI PAYGATE merchant account linked to your Discord identity.",
   robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
 
-export default function SignupPage() {
+export default async function SignupPage() {
+  const [discordSession, settings] = await Promise.all([
+    getAuthSession(),
+    getSiteSettings(),
+  ]);
+
+  if (!discordSession) {
+    return (
+      <AuthShell
+        eyebrow="Merchant access"
+        title="Sign in with Discord first"
+        subtitle="Merchant requests are linked to your Discord account. Sign in with Discord to apply or view an existing request."
+        footer={
+          <p className="text-[12px] text-fg-subtle">
+            Already approved with email &amp; password?{" "}
+            <Link
+              href="/merchant-login"
+              className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
+            >
+              Sign in
+            </Link>
+          </p>
+        }
+      >
+        <div className="space-y-3">
+          <Button
+            href="/api/auth/discord?next=%2Fsignup"
+            variant="primary"
+            size="md"
+            className="w-full gap-2"
+          >
+            <DiscordIcon className="h-4 w-4" aria-hidden="true" />
+            <span>Continue with Discord</span>
+          </Button>
+          <p className="text-center text-[11.5px] leading-relaxed text-fg-subtle">
+            Requests require administrator approval before API keys or credentials are issued.
+          </p>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  const existingMerchant = await findMerchantByDiscordId(discordSession.discordId);
+  if (existingMerchant) {
+    const status = resolveMerchantStatus(existingMerchant);
+    if (status === "approved") {
+      redirect("/dashboard");
+    }
+
+    return (
+      <div className="mx-auto w-full max-w-xl px-5 py-12 sm:px-6 sm:py-16">
+        <MerchantStatusCard
+          merchant={toMerchantView(existingMerchant)}
+          whatsappLink={settings?.whatsappLink ?? ""}
+          showDashboardLink
+        />
+      </div>
+    );
+  }
+
   return (
     <AuthShell
-      eyebrow="Merchants only"
-      title="Create a merchant account"
-      subtitle="Set up your FamPay UPI ID and get an API key. Email-based payment matching is still being built — this stage gives you the account and credentials."
+      eyebrow="Merchant request"
+      title="Apply for merchant access"
+      subtitle="Submit your store details and FamPay UPI ID. An administrator will review your request before issuing API keys."
       footer={
         <p className="text-[12px] text-fg-subtle">
-          Already have an account?{" "}
+          Already have an approved account?{" "}
           <Link
             href="/merchant-login"
             className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
@@ -37,7 +108,7 @@ export default function SignupPage() {
       }
     >
       <Suspense fallback={<Skeleton />}>
-        <SignupForm />
+        <SignupForm discordUsername={discordSession.username} />
       </Suspense>
     </AuthShell>
   );

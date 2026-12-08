@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/components/layout/console-shell";
+import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
 import { MERCHANT_SIDEBAR_ITEMS } from "@/lib/console-nav";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
-import { findMerchantById, merchantIdString } from "@/lib/models/merchants";
+import {
+  findMerchantByDiscordId,
+  findMerchantById,
+  merchantIdString,
+  resolveMerchantStatus,
+  toMerchantView,
+} from "@/lib/models/merchants";
 import { getAuthSession } from "@/lib/auth/guard";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import type { Viewer } from "@/lib/auth/client";
@@ -12,8 +19,9 @@ import { getSiteSettings } from "@/lib/data";
 /**
  * Dashboard layout.
  *
- * Serves both merchant-authenticated sessions (`upg_merchant`) and Discord
- * sessions (`jh10c_session`) behind one shared left-sidebar console chrome.
+ * Resolves either a merchant cookie (`upg_merchant`) or linked Discord session
+ * (`jh10c_session`). Non-approved merchants (`pending`, `rejected`, `suspended`)
+ * are restricted strictly to the status card inside the sidebar shell.
  */
 
 export const metadata: Metadata = {
@@ -30,11 +38,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
     getSiteSettings(),
   ]);
 
-  const merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  let merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  if (!merchant && discordSession) {
+    merchant = await findMerchantByDiscordId(discordSession.discordId);
+  }
 
   if (!merchant && !discordSession) {
     redirect("/login?next=%2Fdashboard");
   }
+
+  const merchantStatus = merchant ? resolveMerchantStatus(merchant) : null;
 
   const viewer: Viewer = discordSession
     ? {
@@ -46,16 +59,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
       }
     : {
         discordId: merchantIdString(merchant!),
-        username: merchant!.branding?.name || "Merchant",
+        username: merchant!.branding?.name || merchant!.businessName || "Merchant",
         avatar: null,
         avatarUrl: "",
         role: "user",
       };
 
   const roleLabel = merchant
-    ? discordSession?.role === "admin"
-      ? "Owner · Merchant"
-      : "Merchant"
+    ? merchantStatus === "approved"
+      ? discordSession?.role === "admin"
+        ? "Owner · Merchant"
+        : "Merchant"
+      : `Merchant · ${merchantStatus}`
     : discordSession?.role === "admin"
       ? "Owner · Admin"
       : "Discord member";
@@ -68,7 +83,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
       viewer={viewer}
       roleLabel={roleLabel}
     >
-      {children}
+      {merchant && merchantStatus !== "approved" ? (
+        <MerchantStatusCard
+          merchant={toMerchantView(merchant)}
+          whatsappLink={settings?.whatsappLink ?? ""}
+        />
+      ) : (
+        children
+      )}
     </ConsoleShell>
   );
 }

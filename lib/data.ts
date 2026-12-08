@@ -65,7 +65,7 @@ export const getSiteStats = cache(async (): Promise<SiteStats> => {
       const [orders, db] = await Promise.all([ordersCollection(), getDb()]);
       const [paid, merchants] = await Promise.all([
         orders.countDocuments({ status: "paid" }),
-        db.collection(COLLECTIONS.merchants).countDocuments({}),
+        db.collection(COLLECTIONS.merchants).countDocuments({ status: "approved" }),
       ]);
       paidOrders = paid;
       activeMerchants = merchants;

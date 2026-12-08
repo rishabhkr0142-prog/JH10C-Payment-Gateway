@@ -1,4 +1,11 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from "node:crypto";
 
 /**
  * Gateway credential helpers.
@@ -81,6 +88,43 @@ export function generateInboxId(): string {
 /** 32-byte hex secret for signing outbound webhooks. */
 export function generateWebhookSecret(): string {
   return randomBytes(32).toString("hex");
+}
+
+function oneTimeSealKey(): Buffer {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 16) {
+    throw new Error("AUTH_SECRET is missing or too short.");
+  }
+  return createHash("sha256").update(`${secret}:merchant:initial-api-key`).digest();
+}
+
+/**
+ * Encrypts the initial approval API key transiently with AES-256-GCM so it is
+ * never stored in plaintext in MongoDB and can be delivered once in `/dashboard`.
+ */
+export function sealOneTimeApiKey(plaintext: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", oneTimeSealKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+
+export function unsealOneTimeApiKey(sealed: string | null | undefined): string | null {
+  if (!sealed) return null;
+  const parts = sealed.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const [ivB64, tagB64, dataB64] = parts;
+    const iv = Buffer.from(ivB64, "base64url");
+    const tag = Buffer.from(tagB64, "base64url");
+    const data = Buffer.from(dataB64, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", oneTimeSealKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }
 
 /** Extracts the local part of an inbound recipient address. */

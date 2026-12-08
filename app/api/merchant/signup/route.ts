@@ -1,25 +1,24 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 
-import {
-  generateApiKey,
-  generateInboxId,
-  generateWebhookSecret,
-} from "@/lib/auth/gateway-crypto";
-import { MERCHANT_COOKIE_NAME, MERCHANT_SESSION_TTL_SECONDS, createMerchantToken } from "@/lib/auth/merchant-session";
+import { getAuthSession } from "@/lib/auth/guard";
 import { requireSameOrigin } from "@/lib/auth/gateway-guard";
+import {
+  MERCHANT_COOKIE_NAME,
+  MERCHANT_SESSION_TTL_SECONDS,
+  createMerchantToken,
+} from "@/lib/auth/merchant-session";
 import { writeAudit } from "@/lib/models/audit";
 import {
+  findMerchantByDiscordId,
   findMerchantByEmail,
-  inboxIdExists,
-  insertMerchant,
+  insertPendingMerchant,
   merchantIdString,
-  toMerchantView,
 } from "@/lib/models/merchants";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
   RATE_LIMITS,
-  signupKeyEmail,
+  signupKeyDiscord,
   signupKeyIp,
 } from "@/lib/rate-limit-policy";
 import { validateSignup } from "@/lib/validation-gateway";
@@ -27,25 +26,28 @@ import { validateSignup } from "@/lib/validation-gateway";
 /**
  * POST /api/merchant/signup
  *
- * Creates a merchant account and returns the API key exactly once.
- *
- * Security notes:
- *  - bcrypt cost 12 (~250 ms) makes mass account creation expensive.
- *  - The email-exists response is deliberately vague; the login page is the
- *    place to discover an existing account, and it is rate limited too.
- *  - `inboxId` is generated server-side and retried on the unique-index
- *    collision rather than trusting anything from the client.
+ * Submits a merchant onboarding request in `"pending"` status linked to the
+ * signed-in Discord account. Does NOT generate API keys, webhook secrets, or
+ * forwarding inboxes until an admin explicitly approves the request.
  */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const GENERIC_SIGNUP_ERROR =
-  "Could not create the account. If you already have one, try signing in instead.";
+  "Could not submit your request. If you already have an account, check your dashboard or sign in.";
 
 export async function POST(request: Request) {
   const origin = requireSameOrigin(request);
   if (!origin.ok) return origin.response!;
+
+  const discordSession = await getAuthSession();
+  if (!discordSession) {
+    return NextResponse.json(
+      { error: "Please sign in with Discord before requesting merchant access." },
+      { status: 401 },
+    );
+  }
 
   let body: unknown;
   try {
@@ -59,12 +61,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const { email, password, upiId } = parsed.value;
+  const { email, password, upiId, businessName, requestReason } = parsed.value;
   const ip = clientIp(request);
 
   const limit = await rateLimitAll([
     { key: signupKeyIp(ip), ...RATE_LIMITS.signup.perIp },
-    { key: signupKeyEmail(email), ...RATE_LIMITS.signup.perEmail },
+    { key: signupKeyDiscord(discordSession.discordId), ...RATE_LIMITS.signup.perDiscord },
   ]);
 
   if (!limit.allowed) {
@@ -75,11 +77,26 @@ export async function POST(request: Request) {
   }
 
   try {
-    const existing = await findMerchantByEmail(email);
-    if (existing) {
-      // Audit the attempt but do not confirm the account exists to the caller.
+    const existingByDiscord = await findMerchantByDiscordId(discordSession.discordId);
+    if (existingByDiscord) {
       await writeAudit({
-        actor: "anonymous",
+        actor: discordSession.discordId,
+        action: "merchant.signup.duplicate_discord",
+        merchantId: merchantIdString(existingByDiscord),
+        details: { status: existingByDiscord.status },
+        ip,
+      });
+      return NextResponse.json(
+        { error: "You already have a merchant request on file. Open your dashboard to view its status." },
+        { status: 409 },
+      );
+    }
+
+    const existingByEmail = await findMerchantByEmail(email);
+    if (existingByEmail) {
+      // Do not confirm whether the email belongs to another account.
+      await writeAudit({
+        actor: discordSession.discordId,
         action: "merchant.signup.duplicate_email",
         details: {},
         ip,
@@ -89,46 +106,38 @@ export async function POST(request: Request) {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Generate an inbox id, retrying if the random value is already taken.
-    let inboxId = generateInboxId();
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      if (!(await inboxIdExists(inboxId))) break;
-      inboxId = generateInboxId();
-    }
-
-    const apiKey = generateApiKey("test");
-    const webhookSecret = generateWebhookSecret();
-
-    const merchant = await insertMerchant({
+    const merchant = await insertPendingMerchant({
       email,
       passwordHash,
       upiId,
-      inboxId,
-      apiKeyPrefix: apiKey.prefix,
-      apiKeyHash: apiKey.hash,
-      webhookSecret,
-      brandingName: email.split("@")[0].slice(0, 40) || "Store",
+      discordId: discordSession.discordId,
+      discordUsername: discordSession.username,
+      businessName,
+      requestReason,
     });
 
     await writeAudit({
-      actor: email,
-      action: "merchant.signup",
+      actor: discordSession.discordId,
+      action: "merchant.signup.requested",
       merchantId: merchantIdString(merchant),
-      details: { inboxId, mode: merchant.mode },
+      details: {
+        discordUsername: discordSession.username,
+        hasBusinessName: businessName.length > 0,
+      },
       ip,
     });
 
     const response = NextResponse.json(
       {
         ok: true,
-        merchant: toMerchantView(merchant),
-        // Shown once. Never retrievable again — only the hash is stored.
-        apiKey: apiKey.key,
-        webhookSecret,
+        status: "pending",
+        message: "Request sent. You will get access after admin approval.",
+        redirectTo: "/dashboard",
       },
       { status: 201 },
     );
 
+    // Keep merchant cookie synced so either auth path lands smoothly on `/dashboard` status view.
     response.cookies.set({
       name: MERCHANT_COOKIE_NAME,
       value: await createMerchantToken(merchantIdString(merchant), merchant.email),
@@ -141,12 +150,11 @@ export async function POST(request: Request) {
 
     return response;
   } catch (error) {
-    // A racing duplicate signup surfaces as a unique-index violation (11000).
     if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
       return NextResponse.json({ error: GENERIC_SIGNUP_ERROR }, { status: 409 });
     }
 
     console.error("[merchant/signup] Failed:", error);
-    return NextResponse.json({ error: "Could not create the account." }, { status: 500 });
+    return NextResponse.json({ error: "Could not submit your request." }, { status: 500 });
   }
 }

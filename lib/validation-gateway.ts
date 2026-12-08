@@ -9,6 +9,16 @@ export interface MerchantSignupInput {
   email: string;
   password: string;
   upiId: string;
+  businessName: string;
+  requestReason: string;
+}
+
+export type AdminMerchantAction = "approve" | "reject" | "suspend" | "reactivate";
+
+export interface AdminMerchantActionInput {
+  merchantId: string;
+  action: AdminMerchantAction;
+  note: string;
 }
 
 export interface MerchantLoginInput {
@@ -48,12 +58,78 @@ export function validateSignup(raw: unknown): Validated<MerchantSignupInput> {
     return { ok: false, error: "Password is too long." };
   }
 
+  const confirmPassword = String(body.confirmPassword ?? "");
+  if (password !== confirmPassword) {
+    return { ok: false, error: "Passwords do not match." };
+  }
+
   const upiId = String(body.upiId ?? "").trim().toLowerCase();
   if (!UPI_RE.test(upiId)) {
     return { ok: false, error: "Enter a valid UPI ID, for example 9876543210@fam." };
   }
 
-  return { ok: true, value: { email, password, upiId } };
+  const confirmUpiId = String(body.confirmUpiId ?? "").trim().toLowerCase();
+  if (upiId !== confirmUpiId) {
+    return { ok: false, error: "UPI IDs do not match." };
+  }
+
+  const businessName = String(body.businessName ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (businessName.length > 80) {
+    return { ok: false, error: "Business name must be 80 characters or fewer." };
+  }
+
+  const requestReason = String(body.requestReason ?? "").trim();
+  if (requestReason.length > 300) {
+    return { ok: false, error: "Access reason must be 300 characters or fewer." };
+  }
+
+  return {
+    ok: true,
+    value: { email, password, upiId, businessName, requestReason },
+  };
+}
+
+const VALID_ADMIN_MERCHANT_ACTIONS = new Set<AdminMerchantAction>([
+  "approve",
+  "reject",
+  "suspend",
+  "reactivate",
+]);
+
+export function validateAdminMerchantAction(
+  raw: unknown,
+): Validated<AdminMerchantActionInput> {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+
+  const merchantId = String(body.merchantId ?? "").trim();
+  if (!/^[a-f0-9]{24}$/i.test(merchantId)) {
+    return { ok: false, error: "Invalid merchant ID." };
+  }
+
+  const action = String(body.action ?? "").trim() as AdminMerchantAction;
+  if (!VALID_ADMIN_MERCHANT_ACTIONS.has(action)) {
+    return { ok: false, error: "Invalid action." };
+  }
+
+  const note = String(body.note ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+  if (note.length > 400) {
+    return { ok: false, error: "Note must be 400 characters or fewer." };
+  }
+  if ((action === "reject" || action === "suspend") && note.length < 3) {
+    return {
+      ok: false,
+      error: `Please enter a brief reason (at least 3 characters) before you ${action} this merchant.`,
+    };
+  }
+
+  return { ok: true, value: { merchantId, action, note } };
 }
 
 export function validateLogin(raw: unknown): Validated<MerchantLoginInput> {

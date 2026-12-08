@@ -1,22 +1,12 @@
 import { NextResponse } from "next/server";
+import { requireApiKey } from "@/lib/auth/gateway-guard";
 import { log } from "@/lib/logging";
 
 /**
- * /api/orders — PHASE 2 SCAFFOLD.
+ * /api/orders — STAGE 2 ORDER ENDPOINT.
  *
- * Phase 1 wires nothing here on purpose: creating an order requires a signed-in
- * customer, a verified UPI reference, and a delivery pipeline. The route exists
- * so the folder layout, error contract and response shape are already settled.
- *
- * Phase 2 implementation sketch:
- *
- *   POST   create a pending order from { productSlug, planLabel, email }
- *          → validate against `listProducts()`
- *          → insert with a short human reference (e.g. JH-7F3K2)
- *          → return { reference, amount }  (never return upiId here)
- *
- *   GET    ?reference=JH-...  → status of one order for the signed-in customer
- *          → 401 when the session does not own the order
+ * Server-side Bearer API key + merchant approval status (`approved` only;
+ * rejects `suspended` and unapproved accounts with 403) runs on every POST.
  */
 
 export const runtime = "nodejs";
@@ -26,15 +16,21 @@ const NOT_IMPLEMENTED = {
   error: "Order creation is not enabled yet.",
   phase: 2,
   detail:
-    "Payment verification, UTR matching and automatic delivery ship in Phase 2. Until then, orders are handled manually over Discord or WhatsApp.",
+    "Payment verification, UTR matching and automatic delivery ship in Stage 2.",
 } as const;
 
-export async function POST() {
-  log.warn("api/orders", "POST called before Phase 2 was implemented");
+export async function POST(request: Request) {
+  const auth = await requireApiKey(request);
+  if (!auth.ok) return auth.response!;
+
+  log.warn("api/orders", "POST called before Stage 2 was implemented");
   return NextResponse.json(NOT_IMPLEMENTED, { status: 501, headers: { "Cache-Control": "no-store" } });
 }
 
-export async function GET() {
-  log.warn("api/orders", "GET called before Phase 2 was implemented");
+export async function GET(request: Request) {
+  const auth = await requireApiKey(request);
+  if (!auth.ok) return auth.response!;
+
+  log.warn("api/orders", "GET called before Stage 2 was implemented");
   return NextResponse.json(NOT_IMPLEMENTED, { status: 501, headers: { "Cache-Control": "no-store" } });
 }

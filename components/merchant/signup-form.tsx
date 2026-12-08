@@ -3,58 +3,96 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, inputClass } from "@/components/admin/form-controls";
-import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
+import { Field, inputClass, textareaClass } from "@/components/admin/form-controls";
+
+const UPI_RE = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9.-]{1,64}$/;
 
 /**
- * Signup form.
+ * Admin-approval merchant access request form.
  *
- * Two-step UX: submit → account created → the API key is shown ONCE before we
- * navigate to the dashboard. The key panel is the only moment it exists in the
- * browser, so the "continue" button is deliberate rather than an auto-redirect.
+ * All checks run on both client (immediate feedback) and server (never trusted).
+ * No API key or secret is issued until an admin approves the request.
  */
-export function SignupForm() {
+export function SignupForm({ discordUsername }: { discordUsername: string }) {
   const router = useRouter();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [confirmUpiId, setConfirmUpiId] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [requestReason, setRequestReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  const [created, setCreated] = useState<{ apiKey: string; webhookSecret: string; inbox: string } | null>(
-    null,
-  );
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitting(true);
     setError(null);
+
+    const normEmail = email.trim().toLowerCase();
+    const normUpi = upiId.trim().toLowerCase();
+    const normConfirmUpi = confirmUpiId.trim().toLowerCase();
+
+    if (!normEmail || !normEmail.includes("@")) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < 10) {
+      setError("Password must be at least 10 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    if (!UPI_RE.test(normUpi)) {
+      setError("Enter a valid UPI ID, for example 9876543210@fam.");
+      return;
+    }
+    if (normUpi !== normConfirmUpi) {
+      setError("UPI IDs do not match.");
+      return;
+    }
+    if (requestReason.trim().length > 300) {
+      setError("Access reason must be 300 characters or fewer.");
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const response = await fetch("/api/merchant/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, upiId }),
+        body: JSON.stringify({
+          email: normEmail,
+          password,
+          confirmPassword,
+          upiId: normUpi,
+          confirmUpiId: normConfirmUpi,
+          businessName: businessName.trim(),
+          requestReason: requestReason.trim(),
+        }),
       });
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
-        apiKey?: string;
-        webhookSecret?: string;
-        merchant?: { forwardingAddress?: string };
+        message?: string;
+        redirectTo?: string;
       };
 
-      if (!response.ok || !data.apiKey) {
-        setError(data.error ?? "Could not create the account.");
+      if (!response.ok) {
+        setError(data.error ?? "Could not submit your request.");
         return;
       }
 
-      setCreated({
-        apiKey: data.apiKey,
-        webhookSecret: data.webhookSecret ?? "",
-        inbox: data.merchant?.forwardingAddress ?? "",
-      });
+      setSubmittedMessage(
+        data.message ?? "Request sent. You will get access after admin approval.",
+      );
+      router.replace(data.redirectTo || "/dashboard");
+      router.refresh();
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -62,39 +100,25 @@ export function SignupForm() {
     }
   }
 
-  if (created) {
+  if (submittedMessage) {
     return (
       <div className="space-y-4">
-        <div className="ds-input border border-accent/40 bg-accent-soft px-3 py-2.5">
-          <p className="text-[12.5px] font-medium text-fg">Account created.</p>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed text-fg-subtle">
-            Save these two values now — the API key and webhook secret are never shown again.
-          </p>
+        <div
+          role="status"
+          className="ds-input border border-accent/40 bg-accent-soft px-3.5 py-3 text-[13px] text-fg"
+        >
+          {submittedMessage}
         </div>
-
-        <ApiKeyReveal apiKey={created.apiKey} label="API key" />
-        {created.webhookSecret ? (
-          <ApiKeyReveal apiKey={created.webhookSecret} label="Webhook secret" />
-        ) : null}
-
-        {created.inbox ? (
-          <Field label="Your forwarding address" hint="Use this in FamPay → auto-forwarding.">
-            <div className="ds-input border border-line bg-surface px-3 py-2.5 font-mono text-[12.5px] text-fg">
-              {created.inbox}
-            </div>
-          </Field>
-        ) : null}
-
         <Button
           variant="primary"
           size="md"
           className="w-full"
           onClick={() => {
-            router.push("/dashboard");
+            router.replace("/dashboard");
             router.refresh();
           }}
         >
-          I saved them — open dashboard
+          View request status
         </Button>
       </div>
     );
@@ -102,7 +126,12 @@ export function SignupForm() {
 
   return (
     <form onSubmit={onSubmit} className="space-y-3.5" noValidate>
-      <Field label="Work email" htmlFor="signup-email">
+      <div className="ds-input flex items-center justify-between border border-line bg-surface px-3 py-2 text-[12px]">
+        <span className="text-fg-subtle">Linked Discord</span>
+        <span className="font-mono font-medium text-fg">@{discordUsername}</span>
+      </div>
+
+      <Field label="Email" htmlFor="signup-email">
         <input
           id="signup-email"
           type="email"
@@ -115,7 +144,7 @@ export function SignupForm() {
         />
       </Field>
 
-      <Field label="Password" htmlFor="signup-password" hint="At least 10 characters.">
+      <Field label="Password" htmlFor="signup-password" hint="Minimum 10 characters.">
         <input
           id="signup-password"
           type="password"
@@ -128,10 +157,23 @@ export function SignupForm() {
         />
       </Field>
 
+      <Field label="Confirm password" htmlFor="signup-confirm-password">
+        <input
+          id="signup-confirm-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={confirmPassword}
+          onChange={(event) => setConfirmPassword(event.target.value)}
+          placeholder="••••••••••"
+          className={inputClass}
+        />
+      </Field>
+
       <Field
         label="FamPay UPI ID"
         htmlFor="signup-upi"
-        hint="Where your customers send money. Example: 9876543210@fam"
+        hint="Example: 9876543210@fam"
       >
         <input
           id="signup-upi"
@@ -147,6 +189,49 @@ export function SignupForm() {
         />
       </Field>
 
+      <Field label="Confirm UPI ID" htmlFor="signup-confirm-upi">
+        <input
+          id="signup-confirm-upi"
+          type="text"
+          inputMode="email"
+          autoComplete="off"
+          spellCheck={false}
+          required
+          value={confirmUpiId}
+          onChange={(event) => setConfirmUpiId(event.target.value)}
+          placeholder="9876543210@fam"
+          className={inputClass}
+        />
+      </Field>
+
+      <Field label="Business name (optional)" htmlFor="signup-business">
+        <input
+          id="signup-business"
+          type="text"
+          maxLength={80}
+          value={businessName}
+          onChange={(event) => setBusinessName(event.target.value)}
+          placeholder="Acme Store"
+          className={inputClass}
+        />
+      </Field>
+
+      <Field
+        label="Why do you need access (optional)"
+        htmlFor="signup-reason"
+        hint={`${requestReason.length}/300 characters`}
+      >
+        <textarea
+          id="signup-reason"
+          rows={3}
+          maxLength={300}
+          value={requestReason}
+          onChange={(event) => setRequestReason(event.target.value)}
+          placeholder="Briefly describe what you plan to sell or integrate."
+          className={textareaClass}
+        />
+      </Field>
+
       {error ? (
         <p
           role="alert"
@@ -157,13 +242,8 @@ export function SignupForm() {
       ) : null}
 
       <Button type="submit" variant="primary" size="md" className="w-full" disabled={submitting}>
-        {submitting ? "Creating account…" : "Create merchant account"}
+        {submitting ? "Submitting request…" : "Request merchant access"}
       </Button>
-
-      <p className="text-center text-[11px] leading-relaxed text-fg-subtle">
-        Accounts start in <span className="font-mono text-fg-muted">test mode</span>. Order creation
-        and payment matching are not enabled yet.
-      </p>
     </form>
   );
 }

@@ -9,18 +9,33 @@ export interface MerchantBranding {
   color: string;
 }
 
+export const MERCHANT_STATUSES = ["pending", "approved", "rejected", "suspended"] as const;
+export type MerchantStatus = (typeof MERCHANT_STATUSES)[number];
+
 export interface MerchantDocument {
   email: string;
   passwordHash: string;
   upiId: string;
-  /** Local part of the forwarding address, e.g. `m_ab12cd34`. */
-  inboxId: string;
-  /** First 12 characters of the API key, safe to show in the dashboard. */
+  /** Linked Discord user ID (nullable only for pre-migration legacy rows). */
+  discordId: string | null;
+  discordUsername: string;
+  businessName: string;
+  requestReason: string;
+  status: MerchantStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string;
+  /** Local part of the forwarding address, e.g. `m_ab12cd34` (assigned on approval). */
+  inboxId: string | null;
+  /** First 12 characters of the API key, safe to show in the dashboard (empty until approved). */
   apiKeyPrefix: string;
-  /** SHA-256 (hex) of the full API key. The key itself is never stored. */
-  apiKeyHash: string;
+  /** SHA-256 (hex) of the full API key. The key itself is never stored (`null` until approved). */
+  apiKeyHash: string | null;
   webhookUrl: string;
   webhookSecret: string;
+  /** AES-256-GCM sealed initial API key held only until claimed once on `/dashboard`. */
+  initialApiKeySealed?: string | null;
   forwardingVerified: boolean;
   /** Gmail forwarding confirmation link captured from the verification email. */
   forwardingConfirmUrl: string;
@@ -35,7 +50,14 @@ export interface MerchantView {
   id: string;
   email: string;
   upiId: string;
-  inboxId: string;
+  discordId: string | null;
+  discordUsername: string;
+  businessName: string;
+  status: MerchantStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewNote: string;
+  inboxId: string | null;
   forwardingAddress: string;
   apiKeyPrefix: string;
   webhookUrl: string;
@@ -44,6 +66,28 @@ export interface MerchantView {
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
+}
+
+/** Admin list/detail projection. Strictly excludes passwordHash, apiKeyHash, webhookSecret, and sealed keys. */
+export interface AdminMerchantView {
+  id: string;
+  discordId: string | null;
+  discordUsername: string;
+  email: string;
+  upiId: string;
+  businessName: string;
+  requestReason: string;
+  status: MerchantStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string;
+  mode: "test" | "live";
+  apiKeyPrefix: string;
+  inboxId: string | null;
+  forwardingVerified: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export const PAYMENT_STATUSES = ["unverified", "unclaimed", "claimed"] as const;

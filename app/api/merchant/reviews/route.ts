@@ -27,7 +27,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const cookie = await requireMerchantCookie(request);
-  if (!cookie.ok || !cookie.merchantId) return cookie.response!;
+  if (!cookie.ok || !cookie.merchant || !cookie.merchantId) return cookie.response!;
+
+  if ((cookie.merchant.status ?? "pending") !== "approved") {
+    return NextResponse.json({ error: "Merchant account is not approved." }, { status: 403 });
+  }
 
   try {
     const [paidCount, review] = await Promise.all([
@@ -50,7 +54,14 @@ export async function POST(request: Request) {
   if (!origin.ok) return origin.response!;
 
   const cookie = await requireMerchantCookie(request);
-  if (!cookie.ok || !cookie.merchantId) return cookie.response!;
+  if (!cookie.ok || !cookie.merchant || !cookie.merchantId) return cookie.response!;
+
+  if ((cookie.merchant.status ?? "pending") !== "approved") {
+    return NextResponse.json(
+      { error: "Only approved merchants can submit a review." },
+      { status: 403 },
+    );
+  }
 
   const ip = clientIp(request);
   const rl = await rateLimitAll([

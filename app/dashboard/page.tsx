@@ -3,8 +3,17 @@ import { redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
-import { findMerchantById, merchantIdString, forwardingAddress } from "@/lib/models/merchants";
+import {
+  findMerchantByDiscordId,
+  findMerchantById,
+  merchantIdString,
+  forwardingAddress,
+  resolveMerchantStatus,
+  toMerchantView,
+} from "@/lib/models/merchants";
 import { getAuthSession } from "@/lib/auth/guard";
+import { getSiteSettings } from "@/lib/data";
+import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import { merchantTotals } from "@/lib/models/orders";
 import { countUnmatchedPayments } from "@/lib/models/payments";
@@ -32,11 +41,18 @@ export const metadata: Metadata = {
 };
 
 export default async function DashboardPage() {
-  const merchantSession = await getMerchantSession();
-  const merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  const [merchantSession, discordSession, settings] = await Promise.all([
+    getMerchantSession(),
+    getAuthSession(),
+    getSiteSettings(),
+  ]);
+
+  let merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  if (!merchant && discordSession) {
+    merchant = await findMerchantByDiscordId(discordSession.discordId);
+  }
 
   if (!merchant) {
-    const discordSession = await getAuthSession();
     if (!discordSession) {
       redirect("/login?next=%2Fdashboard");
     }
@@ -115,8 +131,16 @@ export default async function DashboardPage() {
     );
   }
 
+  if (resolveMerchantStatus(merchant) !== "approved") {
+    return (
+      <MerchantStatusCard
+        merchant={toMerchantView(merchant)}
+        whatsappLink={settings?.whatsappLink ?? ""}
+      />
+    );
+  }
+
   const merchantId = merchantIdString(merchant);
-  const discordSession = await getAuthSession();
 
   const [totals, unmatched, paidCount, existingReview] = await Promise.all([
     merchantTotals(merchantId),
@@ -169,7 +193,11 @@ export default async function DashboardPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="min-w-0">
-          <CredentialsPanel apiKeyPrefix={merchant.apiKeyPrefix} mode={merchant.mode} />
+          <CredentialsPanel
+            apiKeyPrefix={merchant.apiKeyPrefix}
+            mode={merchant.mode}
+            hasInitialKey={Boolean(merchant.initialApiKeySealed)}
+          />
         </div>
         <div className="min-w-0">
           <ForwardingPanel
