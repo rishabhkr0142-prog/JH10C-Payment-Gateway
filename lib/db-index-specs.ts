@@ -1,0 +1,192 @@
+import type { Db, Document, IndexDirection } from "mongodb";
+
+/**
+ * Single source of truth for every MongoDB index in the project.
+ *
+ * This module imports NOTHING at runtime (only types), so it can be used from:
+ *   - `scripts/ensure-indexes.ts`  (plain Node, handles the `@/`-free import)
+ *   - application code             (if a route ever needs to self-heal indexes)
+ *
+ * IMPORTANT NOTES ON THREE INDEXES (deviations from a naive reading):
+ *
+ * 1. `orders` UTR uniqueness uses a PARTIAL index, not `sparse`. A compound
+ *    sparse index still indexes documents where *any* field exists — and
+ *    `merchantId` always exists — so every unpaid order would be indexed with
+ *    `utr: null` and the second one would throw a duplicate-key error. The
+ *    partial filter only indexes documents that actually have a string `utr`.
+ *
+ * 2. `orders` amount-lock uniqueness is also PARTIAL, limited to pending orders
+ *    that carry a numeric `amountLock`. Paid/expired orders drop out of the
+ *    index automatically, so the same paise value can be reused later.
+ *
+ * 3. `orders.externalOrderId` is PARTIAL for a migration reason: the `orders`
+ *    collection still holds documents written by the old single-store schema,
+ *    which have no `merchantId`. A plain compound unique index would treat all
+ *    of those as `{null, null}` and fail to build on the second document.
+ */
+
+export interface IndexSpec {
+  collection: string;
+  name: string;
+  keys: Record<string, IndexDirection>;
+  unique?: boolean;
+  partialFilterExpression?: Document;
+  /** TTL indexes: Mongo removes the document this many seconds after `expireAt`. */
+  expireAfterSeconds?: number;
+}
+
+export const INDEX_SPECS: IndexSpec[] = [
+  // ---------------------------------------------------------------------- users
+  {
+    collection: "users",
+    name: "user_discord_id_unique",
+    keys: { discordId: 1 },
+    unique: true,
+  },
+
+  // -------------------------------------------------------------------- reviews
+  {
+    collection: "reviews",
+    name: "review_merchant_unique",
+    keys: { merchantId: 1 },
+    unique: true,
+  },
+  {
+    collection: "reviews",
+    name: "review_status_created",
+    keys: { status: 1, createdAt: -1 },
+  },
+
+  // ------------------------------------------------------------------ merchants
+  {
+    collection: "merchants",
+    name: "merchant_email_unique",
+    keys: { email: 1 },
+    unique: true,
+  },
+  {
+    collection: "merchants",
+    name: "merchant_inbox_unique",
+    keys: { inboxId: 1 },
+    unique: true,
+  },
+
+  // ------------------------------------------------------------------- payments
+  {
+    collection: "payments",
+    name: "payment_merchant_utr_unique",
+    keys: { merchantId: 1, utr: 1 },
+    unique: true,
+  },
+  {
+    collection: "payments",
+    name: "payment_merchant_status_received",
+    keys: { merchantId: 1, status: 1, receivedAt: -1 },
+  },
+  {
+    collection: "payments",
+    name: "payment_merchant_txn",
+    keys: { merchantId: 1, txnId: 1 },
+  },
+
+  // --------------------------------------------------------------------- orders
+  {
+    collection: "orders",
+    name: "order_merchant_external_unique",
+    keys: { merchantId: 1, externalOrderId: 1 },
+    unique: true,
+    // Partial: skips legacy single-store order documents that have no merchantId.
+    partialFilterExpression: {
+      merchantId: { $type: "string" },
+      externalOrderId: { $type: "string" },
+    },
+  },
+  {
+    collection: "orders",
+    name: "order_merchant_utr_unique",
+    keys: { merchantId: 1, utr: 1 },
+    unique: true,
+    // Partial (NOT sparse) — see the note at the top of this file.
+    partialFilterExpression: { utr: { $type: "string" } },
+  },
+  {
+    collection: "orders",
+    name: "order_merchant_amountlock_unique",
+    keys: { merchantId: 1, amountLock: 1 },
+    unique: true,
+    partialFilterExpression: {
+      status: "pending",
+      amountLock: { $type: "number" },
+    },
+  },
+  {
+    collection: "orders",
+    name: "order_merchant_status_created",
+    keys: { merchantId: 1, status: 1, createdAt: -1 },
+  },
+  {
+    collection: "orders",
+    name: "order_status_expires",
+    keys: { status: 1, expiresAt: 1 },
+  },
+
+  // ----------------------------------------------------------------- auditLogs
+  {
+    collection: "auditLogs",
+    name: "audit_created",
+    keys: { createdAt: -1 },
+  },
+  {
+    collection: "auditLogs",
+    name: "audit_merchant_created",
+    keys: { merchantId: 1, createdAt: -1 },
+  },
+
+  // ---------------------------------------------------------- webhookDeliveries
+  {
+    collection: "webhookDeliveries",
+    name: "webhook_status_retry",
+    keys: { status: 1, nextRetryAt: 1 },
+  },
+  {
+    collection: "webhookDeliveries",
+    name: "webhook_merchant_created",
+    keys: { merchantId: 1, createdAt: -1 },
+  },
+  {
+    collection: "webhookDeliveries",
+    name: "webhook_order",
+    keys: { orderId: 1, createdAt: -1 },
+  },
+
+  // ----------------------------------------------------------------- rateLimits
+  {
+    collection: "rateLimits",
+    name: "ratelimit_key_unique",
+    keys: { key: 1 },
+    unique: true,
+  },
+  {
+    collection: "rateLimits",
+    name: "ratelimit_ttl",
+    keys: { expireAt: 1 },
+    expireAfterSeconds: 0,
+  },
+];
+
+/** Idempotent: `createIndex` is a no-op when an identical index already exists. */
+export async function applyIndexSpecs(db: Db): Promise<string[]> {
+  const created: string[] = [];
+
+  for (const spec of INDEX_SPECS) {
+    const options: Record<string, unknown> = { name: spec.name };
+    if (spec.unique) options.unique = true;
+    if (spec.partialFilterExpression) options.partialFilterExpression = spec.partialFilterExpression;
+    if (typeof spec.expireAfterSeconds === "number") options.expireAfterSeconds = spec.expireAfterSeconds;
+
+    await db.collection(spec.collection).createIndex(spec.keys, options);
+    created.push(`${spec.collection}.${spec.name}`);
+  }
+
+  return created;
+}

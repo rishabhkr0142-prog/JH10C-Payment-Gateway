@@ -1,0 +1,738 @@
+@import "tailwindcss";
+
+/* --------------------------------------------------------------------------
+   Semantic design tokens (--ds-*)
+   Default (:root / [data-design="noir-mono"]) preserves the original
+   monochrome black/white canvas. Four additional complete designs override
+   these tokens + structural geometry on html[data-design="..."].
+   -------------------------------------------------------------------------- */
+:root,
+html[data-design="noir-mono"],
+[data-design-scope="noir-mono"] {
+  color-scheme: dark;
+
+  --ds-ink: #000000;
+  --ds-ink-raised: #050505;
+  --ds-ink-soft: #0a0a0a;
+  --ds-header: rgba(0, 0, 0, 0.72);
+  --ds-surface: rgba(255, 255, 255, 0.025);
+  --ds-surface-hover: rgba(255, 255, 255, 0.055);
+  --ds-surface-active: rgba(255, 255, 255, 0.08);
+
+  --ds-line: #222222;
+  --ds-line-strong: #333333;
+  --ds-line-soft: #191919;
+
+  --ds-fg: #ffffff;
+  --ds-fg-muted: #a8a8a8;
+  --ds-fg-subtle: #8f8f8f;
+
+  --ds-accent: #ffffff;
+  --ds-accent-fg: #ffffff;
+  --ds-on-accent: #000000;
+  --ds-accent-hover: #e5e5e5;
+  --ds-accent-2: #d4d4d4;
+  --ds-accent-soft: rgba(255, 255, 255, 0.08);
+  --ds-accent-glow: rgba(255, 255, 255, 0.14);
+
+  --ds-font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --ds-radius-card: 0.75rem;
+  --ds-radius-btn: 0.75rem;
+  --ds-radius-pill: 9999px;
+  --ds-radius-input: 0.5rem;
+
+  --ds-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0));
+  --ds-card-shadow: none;
+  --ds-card-hover-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 40px -12px rgba(255, 255, 255, 0.12);
+  --ds-card-hover-transform: translateY(-2px);
+  --ds-btn-shadow: 0 8px 30px -8px rgba(255, 255, 255, 0.35);
+
+  --ds-cta-border-a: #1a1a1a;
+  --ds-cta-border-b: #ffffff;
+
+  --ds-grid-color: rgba(255, 255, 255, 0.045);
+  --ds-dots-color: rgba(255, 255, 255, 0.09);
+  --ds-halo-a: rgba(255, 255, 255, 0.1);
+  --ds-halo-b: transparent;
+
+  --ds-selection-bg: #ffffff;
+  --ds-selection-fg: #000000;
+  --ds-focus-ring: #ffffff;
+  --ds-scroll-track: #000000;
+  --ds-scroll-thumb: #222222;
+  --ds-scroll-thumb-hover: #333333;
+  --ds-skeleton-bg: #0d0d0d;
+  --ds-skeleton-sheen: rgba(255, 255, 255, 0.05);
+}
+
+/* --------------------------------------------------------------------------
+   Design 1: Emerald Ledger — Crisp light institutional UPI fintech
+   -------------------------------------------------------------------------- */
+html[data-design="emerald-ledger"],
+[data-design-scope="emerald-ledger"] {
+  color-scheme: light;
+
+  --ds-ink: #f6fbf9;
+  --ds-ink-raised: #ffffff;
+  --ds-ink-soft: #eaf4ef;
+  --ds-header: rgba(246, 251, 249, 0.84);
+  --ds-surface: rgba(7, 31, 24, 0.03);
+  --ds-surface-hover: rgba(4, 120, 87, 0.065);
+  --ds-surface-active: rgba(4, 120, 87, 0.11);
+
+  --ds-line: #d4e6df;
+  --ds-line-strong: #a7cfc1;
+  --ds-line-soft: #e6f1ec;
+
+  --ds-fg: #071f18;
+  --ds-fg-muted: #35544a;
+  --ds-fg-subtle: #4b695e;
+
+  --ds-accent: #047857;
+  --ds-accent-fg: #047857;
+  --ds-on-accent: #ffffff;
+  --ds-accent-hover: #065f46;
+  --ds-accent-2: #0f766e;
+  --ds-accent-soft: rgba(4, 120, 87, 0.1);
+  --ds-accent-glow: rgba(4, 120, 87, 0.18);
+
+  --ds-font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  --ds-radius-card: 1rem;
+  --ds-radius-btn: 0.75rem;
+  --ds-radius-pill: 9999px;
+  --ds-radius-input: 0.625rem;
+
+  --ds-card-bg: #ffffff;
+  --ds-card-shadow: 0 1px 2px rgba(7, 31, 24, 0.04), 0 8px 24px -12px rgba(7, 31, 24, 0.08);
+  --ds-card-hover-shadow: 0 4px 12px rgba(4, 120, 87, 0.08), 0 18px 36px -14px rgba(7, 31, 24, 0.14);
+  --ds-card-hover-transform: translateY(-3px);
+  --ds-btn-shadow: 0 10px 24px -8px rgba(4, 120, 87, 0.42);
+
+  --ds-cta-border-a: #a7f3d0;
+  --ds-cta-border-b: #047857;
+
+  --ds-grid-color: rgba(4, 120, 87, 0.055);
+  --ds-dots-color: rgba(4, 120, 87, 0.13);
+  --ds-halo-a: rgba(16, 185, 129, 0.14);
+  --ds-halo-b: rgba(13, 148, 136, 0.08);
+
+  --ds-selection-bg: #047857;
+  --ds-selection-fg: #ffffff;
+  --ds-focus-ring: #047857;
+  --ds-scroll-track: #eaf4ef;
+  --ds-scroll-thumb: #b6d5c9;
+  --ds-scroll-thumb-hover: #7eb39f;
+  --ds-skeleton-bg: #e6f1ec;
+  --ds-skeleton-sheen: rgba(255, 255, 255, 0.7);
+}
+
+/* --------------------------------------------------------------------------
+   Design 2: Cobalt Swiss — Architectural print & royal cobalt
+   -------------------------------------------------------------------------- */
+html[data-design="cobalt-swiss"],
+[data-design-scope="cobalt-swiss"] {
+  color-scheme: light;
+
+  --ds-ink: #f7f8fc;
+  --ds-ink-raised: #ffffff;
+  --ds-ink-soft: #edf0f8;
+  --ds-header: rgba(247, 248, 252, 0.88);
+  --ds-surface: rgba(11, 19, 43, 0.028);
+  --ds-surface-hover: rgba(29, 78, 216, 0.06);
+  --ds-surface-active: rgba(29, 78, 216, 0.1);
+
+  --ds-line: #d4dcee;
+  --ds-line-strong: #9eb1dc;
+  --ds-line-soft: #e6ebf5;
+
+  --ds-fg: #0b132b;
+  --ds-fg-muted: #334162;
+  --ds-fg-subtle: #49587a;
+
+  --ds-accent: #1d4ed8;
+  --ds-accent-fg: #1d4ed8;
+  --ds-on-accent: #ffffff;
+  --ds-accent-hover: #1e40af;
+  --ds-accent-2: #9a3412;
+  --ds-accent-soft: rgba(29, 78, 216, 0.09);
+  --ds-accent-glow: rgba(29, 78, 216, 0.18);
+
+  --ds-font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--font-space), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-mono: var(--font-ibm-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --ds-radius-card: 0.375rem;
+  --ds-radius-btn: 0.25rem;
+  --ds-radius-pill: 0.25rem;
+  --ds-radius-input: 0.25rem;
+
+  --ds-card-bg: #ffffff;
+  --ds-card-shadow: 0 1px 0 rgba(11, 19, 43, 0.05);
+  --ds-card-hover-shadow: 4px 4px 0 #1d4ed8;
+  --ds-card-hover-transform: translate(-2px, -2px);
+  --ds-btn-shadow: 3px 3px 0 #0b132b;
+
+  --ds-cta-border-a: #bfdbfe;
+  --ds-cta-border-b: #1d4ed8;
+
+  --ds-grid-color: rgba(29, 78, 216, 0.055);
+  --ds-dots-color: rgba(29, 78, 216, 0.14);
+  --ds-halo-a: rgba(29, 78, 216, 0.1);
+  --ds-halo-b: rgba(234, 88, 12, 0.07);
+
+  --ds-selection-bg: #1d4ed8;
+  --ds-selection-fg: #ffffff;
+  --ds-focus-ring: #1d4ed8;
+  --ds-scroll-track: #edf0f8;
+  --ds-scroll-thumb: #b4c3e3;
+  --ds-scroll-thumb-hover: #7f97cc;
+  --ds-skeleton-bg: #e6ebf5;
+  --ds-skeleton-sheen: rgba(255, 255, 255, 0.7);
+}
+
+/* --------------------------------------------------------------------------
+   Design 3: Midnight Violet Aurora — Deep-space glass & electric cyan
+   -------------------------------------------------------------------------- */
+html[data-design="violet-aurora"],
+[data-design-scope="violet-aurora"] {
+  color-scheme: dark;
+
+  --ds-ink: #070815;
+  --ds-ink-raised: #0e1024;
+  --ds-ink-soft: #151835;
+  --ds-header: rgba(7, 8, 21, 0.72);
+  --ds-surface: rgba(167, 139, 250, 0.05);
+  --ds-surface-hover: rgba(167, 139, 250, 0.1);
+  --ds-surface-active: rgba(124, 58, 237, 0.22);
+
+  --ds-line: #232852;
+  --ds-line-strong: #3d4585;
+  --ds-line-soft: #1a1e3e;
+
+  --ds-fg: #f4f6ff;
+  --ds-fg-muted: #b4bce0;
+  --ds-fg-subtle: #929bc4;
+
+  --ds-accent: #7c3aed;
+  --ds-accent-fg: #c4b5fd;
+  --ds-on-accent: #ffffff;
+  --ds-accent-hover: #6d28d9;
+  --ds-accent-2: #22d3ee;
+  --ds-accent-soft: rgba(124, 58, 237, 0.18);
+  --ds-accent-glow: rgba(124, 58, 237, 0.34);
+
+  --ds-font-sans: var(--font-dm), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  --ds-radius-card: 1.25rem;
+  --ds-radius-btn: 9999px;
+  --ds-radius-pill: 9999px;
+  --ds-radius-input: 0.75rem;
+
+  --ds-card-bg: linear-gradient(160deg, rgba(139, 92, 246, 0.08), rgba(14, 16, 36, 0.86) 45%, rgba(34, 211, 238, 0.04));
+  --ds-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 30px -15px rgba(0, 0, 0, 0.65);
+  --ds-card-hover-shadow: inset 0 1px 0 rgba(167, 139, 250, 0.24), 0 0 0 1px rgba(167, 139, 250, 0.24), 0 16px 44px -12px rgba(124, 58, 237, 0.38);
+  --ds-card-hover-transform: translateY(-3px);
+  --ds-btn-shadow: 0 10px 32px -6px rgba(124, 58, 237, 0.55);
+
+  --ds-cta-border-a: #22d3ee;
+  --ds-cta-border-b: #a855f7;
+
+  --ds-grid-color: rgba(167, 139, 250, 0.065);
+  --ds-dots-color: rgba(34, 211, 238, 0.14);
+  --ds-halo-a: rgba(124, 58, 237, 0.24);
+  --ds-halo-b: rgba(34, 211, 238, 0.14);
+
+  --ds-selection-bg: #7c3aed;
+  --ds-selection-fg: #ffffff;
+  --ds-focus-ring: #22d3ee;
+  --ds-scroll-track: #070815;
+  --ds-scroll-thumb: #2a2f63;
+  --ds-scroll-thumb-hover: #49529e;
+  --ds-skeleton-bg: #12142b;
+  --ds-skeleton-sheen: rgba(167, 139, 250, 0.12);
+}
+
+/* --------------------------------------------------------------------------
+   Design 4: Sovereign Amber Gold — Luxury dark vault & champagne gold
+   -------------------------------------------------------------------------- */
+html[data-design="amber-obsidian"],
+[data-design-scope="amber-obsidian"] {
+  color-scheme: dark;
+
+  --ds-ink: #0c0a08;
+  --ds-ink-raised: #14110d;
+  --ds-ink-soft: #1d1812;
+  --ds-header: rgba(12, 10, 8, 0.78);
+  --ds-surface: rgba(245, 158, 11, 0.035);
+  --ds-surface-hover: rgba(245, 158, 11, 0.085);
+  --ds-surface-active: rgba(245, 158, 11, 0.15);
+
+  --ds-line: #2d251b;
+  --ds-line-strong: #4d3e2b;
+  --ds-line-soft: #221c14;
+
+  --ds-fg: #faf5ec;
+  --ds-fg-muted: #cbbda8;
+  --ds-fg-subtle: #a39480;
+
+  --ds-accent: #f59e0b;
+  --ds-accent-fg: #fbbf24;
+  --ds-on-accent: #140e04;
+  --ds-accent-hover: #fbbf24;
+  --ds-accent-2: #fde68a;
+  --ds-accent-soft: rgba(245, 158, 11, 0.13);
+  --ds-accent-glow: rgba(245, 158, 11, 0.28);
+
+  --ds-font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--font-playfair), ui-serif, Georgia, serif;
+  --ds-font-mono: var(--font-jetbrains), ui-monospace, "SFMono-Regular", monospace;
+
+  --ds-radius-card: 0.625rem;
+  --ds-radius-btn: 0.5rem;
+  --ds-radius-pill: 9999px;
+  --ds-radius-input: 0.5rem;
+
+  --ds-card-bg: linear-gradient(175deg, rgba(245, 158, 11, 0.055), rgba(20, 17, 13, 0.94) 52%);
+  --ds-card-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.07);
+  --ds-card-hover-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.18), 0 14px 40px -14px rgba(245, 158, 11, 0.24);
+  --ds-card-hover-transform: translateY(-2px);
+  --ds-btn-shadow: 0 10px 28px -8px rgba(245, 158, 11, 0.45);
+
+  --ds-cta-border-a: #4d3e2b;
+  --ds-cta-border-b: #fbbf24;
+
+  --ds-grid-color: rgba(245, 158, 11, 0.048);
+  --ds-dots-color: rgba(251, 191, 36, 0.11);
+  --ds-halo-a: rgba(245, 158, 11, 0.16);
+  --ds-halo-b: rgba(217, 119, 6, 0.08);
+
+  --ds-selection-bg: #f59e0b;
+  --ds-selection-fg: #140e04;
+  --ds-focus-ring: #fbbf24;
+  --ds-scroll-track: #0c0a08;
+  --ds-scroll-thumb: #362c20;
+  --ds-scroll-thumb-hover: #574631;
+  --ds-skeleton-bg: #1a1611;
+  --ds-skeleton-sheen: rgba(251, 191, 36, 0.08);
+}
+
+@theme inline {
+  --color-ink: var(--ds-ink);
+  --color-ink-raised: var(--ds-ink-raised);
+  --color-ink-soft: var(--ds-ink-soft);
+  --color-header: var(--ds-header);
+  --color-surface: var(--ds-surface);
+  --color-surface-hover: var(--ds-surface-hover);
+  --color-surface-active: var(--ds-surface-active);
+
+  --color-line: var(--ds-line);
+  --color-line-strong: var(--ds-line-strong);
+  --color-line-soft: var(--ds-line-soft);
+
+  --color-fg: var(--ds-fg);
+  --color-fg-muted: var(--ds-fg-muted);
+  --color-fg-subtle: var(--ds-fg-subtle);
+
+  --color-accent: var(--ds-accent);
+  --color-accent-fg: var(--ds-accent-fg);
+  --color-on-accent: var(--ds-on-accent);
+  --color-accent-hover: var(--ds-accent-hover);
+  --color-accent-2: var(--ds-accent-2);
+  --color-accent-soft: var(--ds-accent-soft);
+
+  --font-sans: var(--ds-font-sans);
+  --font-display: var(--ds-font-display);
+  --font-mono: var(--ds-font-mono);
+
+  --radius-xl: var(--ds-radius-card);
+  --radius-2xl: var(--ds-radius-card);
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* --------------------------------------------------------------------------
+   Base
+   -------------------------------------------------------------------------- */
+@layer base {
+  * {
+    border-color: var(--ds-line);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--ds-ink);
+    color: var(--ds-fg);
+    font-family: var(--ds-font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  html[data-design-ready="true"] body {
+    transition:
+      background-color 0.25s var(--ease-out-expo),
+      color 0.25s var(--ease-out-expo);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--ds-font-display);
+    letter-spacing: -0.03em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+
+  html[data-design="amber-obsidian"] h1,
+  html[data-design="amber-obsidian"] h2,
+  [data-design-scope="amber-obsidian"] h1,
+  [data-design-scope="amber-obsidian"] h2 {
+    letter-spacing: -0.02em;
+    font-weight: 600;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Keyboard focus only — mouse users never see a ring. */
+  :focus-visible {
+    outline: 2px solid var(--ds-focus-ring);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: var(--ds-selection-bg);
+    color: var(--ds-selection-fg);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--ds-scroll-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--ds-scroll-thumb);
+    border-radius: 999px;
+    border: 2px solid var(--ds-scroll-track);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ds-scroll-thumb-hover);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Backgrounds & atmospheric layers
+   -------------------------------------------------------------------------- */
+@utility bg-grid {
+  background-image:
+    linear-gradient(to right, var(--ds-grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ds-grid-color) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+@utility bg-dots {
+  background-image: radial-gradient(var(--ds-dots-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@utility mask-fade {
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+}
+
+@utility mask-fade-center {
+  mask-image: radial-gradient(ellipse 60% 60% at 50% 50%, #000 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 60% 60% at 50% 50%, #000 30%, transparent 100%);
+}
+
+.ds-halo-primary {
+  background: radial-gradient(ellipse at center, var(--ds-halo-a), transparent 65%);
+}
+
+.ds-halo-secondary {
+  background: radial-gradient(ellipse at center, var(--ds-halo-b), transparent 68%);
+}
+
+/* --------------------------------------------------------------------------
+   Cards & Shape grammar
+   -------------------------------------------------------------------------- */
+@utility card {
+  background: var(--ds-card-bg);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-card);
+  box-shadow: var(--ds-card-shadow);
+  transition:
+    border-color 0.3s var(--ease-out-expo),
+    transform 0.3s var(--ease-out-expo),
+    box-shadow 0.3s var(--ease-out-expo),
+    background-color 0.3s var(--ease-out-expo);
+}
+
+@media (hover: hover) {
+  .card-interactive:hover {
+    transform: var(--ds-card-hover-transform);
+    border-color: var(--ds-line-strong);
+    box-shadow: var(--ds-card-hover-shadow);
+  }
+}
+
+.ds-btn {
+  border-radius: var(--ds-radius-btn);
+}
+
+.ds-btn-primary:hover {
+  box-shadow: var(--ds-btn-shadow);
+}
+
+.ds-pill {
+  border-radius: var(--ds-radius-pill);
+}
+
+.ds-input {
+  border-radius: var(--ds-radius-input);
+}
+
+/* High-contrast scannable quiet zone for UPI QR codes on dark or light themes */
+.qr-surface {
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid #d4d4d8;
+  border-radius: var(--ds-radius-input);
+  padding: 0.75rem;
+}
+
+/* Hairline divider that fades at both ends */
+@utility hairline {
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--ds-line), transparent);
+}
+
+/* --------------------------------------------------------------------------
+   Per-design Hero composition
+   - Centered in noir-mono, violet-aurora, amber-obsidian
+   - Asymmetric 2-column split with live UPI verification card in emerald-ledger & cobalt-swiss
+   -------------------------------------------------------------------------- */
+.ds-hero-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ds-hero-actions {
+  justify-content: center;
+}
+
+.ds-hero-checks {
+  justify-content: center;
+}
+
+.ds-hero-preview {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  html[data-design="emerald-ledger"] .ds-hero-grid,
+  html[data-design="cobalt-swiss"] .ds-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-items: center;
+    gap: 3.5rem;
+    text-align: left;
+  }
+
+  html[data-design="emerald-ledger"] .ds-hero-content,
+  html[data-design="cobalt-swiss"] .ds-hero-content {
+    align-items: flex-start;
+  }
+
+  html[data-design="emerald-ledger"] .ds-hero-actions,
+  html[data-design="cobalt-swiss"] .ds-hero-actions,
+  html[data-design="emerald-ledger"] .ds-hero-checks,
+  html[data-design="cobalt-swiss"] .ds-hero-checks {
+    justify-content: flex-start;
+  }
+
+  html[data-design="emerald-ledger"] .ds-hero-preview,
+  html[data-design="cobalt-swiss"] .ds-hero-preview {
+    display: block;
+  }
+
+  html[data-design="emerald-ledger"] .ds-hero-rule,
+  html[data-design="cobalt-swiss"] .ds-hero-rule {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Animated conic border for the primary CTA.
+   -------------------------------------------------------------------------- */
+@property --border-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@utility cta-glow {
+  position: relative;
+  isolation: isolate;
+}
+
+@keyframes border-spin {
+  to {
+    --border-angle: 360deg;
+  }
+}
+
+.cta-glow::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--border-angle),
+    var(--ds-cta-border-a) 0%,
+    var(--ds-cta-border-b) 14%,
+    var(--ds-cta-border-a) 28%,
+    var(--ds-cta-border-a) 72%,
+    var(--ds-cta-border-b) 86%,
+    var(--ds-cta-border-a) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: border-spin 6s linear infinite;
+  z-index: -1;
+  opacity: 0.9;
+}
+
+@media (hover: hover) {
+  .cta-glow:hover::before {
+    opacity: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Scroll reveal
+   -------------------------------------------------------------------------- */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.js .reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  will-change: opacity, transform;
+}
+
+.js .reveal[data-visible="true"] {
+  animation: fade-up 0.7s var(--ease-out-expo) forwards;
+}
+
+/* --------------------------------------------------------------------------
+   Marquee for the trust strip
+   -------------------------------------------------------------------------- */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  animation: marquee 32s linear infinite;
+}
+
+@media (hover: hover) {
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Motion preferences: strip everything that moves.
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .js .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .cta-glow::before {
+    animation: none;
+    background: linear-gradient(120deg, var(--ds-cta-border-a), var(--ds-cta-border-b), var(--ds-cta-border-a));
+    opacity: 0.65;
+  }
+
+  .marquee-track {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Shimmer for skeletons
+   -------------------------------------------------------------------------- */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--ds-skeleton-bg);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--ds-skeleton-sheen), transparent);
+  animation: shimmer 1.6s infinite;
+}

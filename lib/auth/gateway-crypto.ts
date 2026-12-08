@@ -1,0 +1,107 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+
+/**
+ * Gateway credential helpers.
+ *
+ * Two rules that the rest of the codebase relies on:
+ *   1. The plaintext API key exists only in the HTTP response of the call that
+ *      created it. We persist `apiKeyHash` (SHA-256) and `apiKeyPrefix` only.
+ *   2. API-key comparison is constant time over the 32-byte digests, so a
+ *      wrong key cannot be brute-forced by response timing.
+ *
+ * API keys are NOT slow-hashed with bcrypt on purpose: they are 32 bytes of
+ * CSPRNG output, so a fast hash is sufficient and keeps every API request under
+ * a millisecond. Passwords are a different story — those use bcrypt (cost 12).
+ */
+
+const API_KEY_PREFIX = "upg_";
+const API_KEY_BYTES = 24; // 192 bits of entropy → 32 base64url characters
+
+export type MerchantMode = "test" | "live";
+
+export interface GeneratedApiKey {
+  /** Full key, e.g. `upg_live_9xQ...`. Returned to the merchant exactly once. */
+  key: string;
+  /** First 12 characters, safe to display later. */
+  prefix: string;
+  /** SHA-256 hex digest persisted in Mongo. */
+  hash: string;
+}
+
+export function hashApiKey(key: string): string {
+  return createHash("sha256").update(key, "utf8").digest("hex");
+}
+
+export function generateApiKey(mode: MerchantMode): GeneratedApiKey {
+  const key = `${API_KEY_PREFIX}${mode}_${randomBytes(API_KEY_BYTES).toString("base64url")}`;
+  return {
+    key,
+    prefix: key.slice(0, 12),
+    hash: hashApiKey(key),
+  };
+}
+
+/** Format check before we bother hashing. Cheap rejection of junk input. */
+export function looksLikeApiKey(value: string): boolean {
+  return /^upg_(test|live)_[A-Za-z0-9_-]{16,64}$/.test(value);
+}
+
+/**
+ * Constant-time comparison of two hex digests.
+ * Returns false (rather than throwing) for malformed input.
+ */
+export function digestsMatch(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (a.length !== b.length || a.length === 0) return false;
+
+  try {
+    return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+  } catch {
+    return false;
+  }
+}
+
+/** Constant-time string comparison (used for shared webhook secrets). */
+export function stringsMatch(a: string, b: string): boolean {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
+/**
+ * `m_ab12cd34` — short, unguessable, URL/email safe.
+ * 8 hex characters = 4.3 billion combinations; collision risk stays negligible
+ * for this scale, and the unique index turns any collision into a clean retry.
+ */
+export function generateInboxId(): string {
+  return `m_${randomBytes(4).toString("hex")}`;
+}
+
+/** 32-byte hex secret for signing outbound webhooks. */
+export function generateWebhookSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
+/** Extracts the local part of an inbound recipient address. */
+export function parseInboxLocalPart(address: string): string | null {
+  const value = String(address ?? "").trim().toLowerCase();
+  const match = /^<?([^@<>\s]+)@[^@<>\s]+>?$/.exec(value);
+  return match ? match[1] : null;
+}
+
+/**
+ * Deterministic per-attempt retry delay for outbound webhooks, in seconds.
+ * 1m, 5m, 30m, 2h, 12h — then give up. Used in Stage 4.
+ */
+export const WEBHOOK_BACKOFF_SECONDS = [60, 300, 1800, 7200, 43200] as const;
+
+export function webhookBackoffSeconds(attempt: number): number | null {
+  const index = Math.max(0, attempt - 1);
+  return WEBHOOK_BACKOFF_SECONDS[index] ?? null;
+}
+
+/** Random integer in [min, max] inclusive, used for unique-amount padding. */
+export function randomPaise(min = 1, max = 99): number {
+  return randomInt(min, max + 1);
+}

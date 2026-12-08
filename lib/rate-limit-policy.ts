@@ -1,0 +1,64 @@
+/**
+ * Rate-limit policy in one place, so the numbers are reviewable and no route
+ * invents its own thresholds.
+ *
+ * Windows are intentionally short for login (brute force) and longer for signup
+ * (mass account creation).
+ */
+
+export const RATE_LIMITS = {
+  login: {
+    perIp: { limit: 10, windowSeconds: 15 * 60 },
+    perEmail: { limit: 5, windowSeconds: 15 * 60 },
+  },
+  signup: {
+    perIp: { limit: 5, windowSeconds: 60 * 60 },
+    perEmail: { limit: 3, windowSeconds: 60 * 60 },
+  },
+  /** Stage 4 uses these. */
+  verify: {
+    perOrder: { limit: 5, windowSeconds: 30 * 60 },
+    perIp: { limit: 10, windowSeconds: 60 * 60 },
+  },
+  /** Stage 2 uses this for order creation per merchant key. */
+  createOrder: {
+    perMerchant: { limit: 120, windowSeconds: 60 },
+  },
+  /** Discord OAuth2 callback protection per IP. */
+  oauthCallback: {
+    perIp: { limit: 20, windowSeconds: 15 * 60 },
+  },
+  /** Merchant review submission rate limits. */
+  reviewSubmit: {
+    perIp: { limit: 5, windowSeconds: 60 * 60 },
+    perMerchant: { limit: 5, windowSeconds: 60 * 60 },
+  },
+} as const;
+
+export function loginKeyIp(ip: string): string {
+  return `login:ip:${ip}`;
+}
+
+export function loginKeyEmail(email: string): string {
+  return `login:email:${email.toLowerCase()}`;
+}
+
+export function signupKeyIp(ip: string): string {
+  return `signup:ip:${ip}`;
+}
+
+export function signupKeyEmail(email: string): string {
+  return `signup:email:${email.toLowerCase()}`;
+}
+
+export function oauthCallbackKeyIp(ip: string): string {
+  return `oauth:discord:ip:${ip}`;
+}
+
+export function reviewKeyIp(ip: string): string {
+  return `review:ip:${ip}`;
+}
+
+export function reviewKeyMerchant(merchantId: string): string {
+  return `review:merchant:${merchantId}`;
+}

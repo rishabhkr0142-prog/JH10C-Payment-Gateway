@@ -1,0 +1,39 @@
+{
+  "name": "jh10c-payment-gateway-selling",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Landing page for JH10C Payment Gateway Selling - digital products sold with instant UPI delivery.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.ts",
+    "seed:prod": "node --env-file-if-exists=.env.production.local scripts/seed.ts",
+    "cleanup:fake": "node --env-file-if-exists=.env.local scripts/cleanup-fake-data.ts",
+    "cleanup:fake:prod": "node --env-file-if-exists=.env.production.local scripts/cleanup-fake-data.ts",
+    "db:indexes": "node --env-file-if-exists=.env.local scripts/ensure-indexes.ts",
+    "db:indexes:prod": "node --env-file-if-exists=.env.production.local scripts/ensure-indexes.ts"
+  },
+  "engines": {
+    "node": ">=20.11"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "geist": "^1.9.2",
+    "mongodb": "^6.20.0",
+    "next": "^15.5.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.14",
+    "@types/node": "^22.18.8",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9",
+    "tailwindcss": "^4.1.14",
+    "typescript": "^5.9.2"
+  }
+}

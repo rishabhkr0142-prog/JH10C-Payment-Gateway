@@ -1,0 +1,48 @@
+import type { Metadata } from "next";
+import { ConsoleShell } from "@/components/layout/console-shell";
+import { ADMIN_SIDEBAR_ITEMS } from "@/lib/console-nav";
+import { requireAdminSession } from "@/lib/auth/guard";
+import { discordAvatarUrl } from "@/lib/auth/token";
+import type { Viewer } from "@/lib/auth/client";
+import { getSiteSettings } from "@/lib/data";
+
+/**
+ * Admin shell.
+ *
+ * The server-side guard (`requireAdminSession`) runs here so the admin sidebar
+ * and every nested `/admin/*` route are rendered ONLY for `role === "admin"`.
+ */
+
+export const metadata: Metadata = {
+  title: { default: "Admin", template: "%s · UPI PAYGATE Admin" },
+  robots: { index: false, follow: false, nocache: true },
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const [session, settings] = await Promise.all([
+    requireAdminSession("/admin"),
+    getSiteSettings(),
+  ]);
+
+  const viewer: Viewer = {
+    discordId: session.discordId,
+    username: session.username,
+    avatar: session.avatar,
+    avatarUrl: discordAvatarUrl(session.discordId, session.avatar),
+    role: session.role,
+  };
+
+  return (
+    <ConsoleShell
+      siteName={settings?.siteName ?? "UPI PAYGATE"}
+      groupLabel="Admin"
+      items={ADMIN_SIDEBAR_ITEMS}
+      viewer={viewer}
+      roleLabel="Owner · Admin"
+    >
+      {children}
+    </ConsoleShell>
+  );
+}

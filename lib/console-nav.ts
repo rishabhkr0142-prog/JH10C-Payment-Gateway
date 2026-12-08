@@ -1,0 +1,59 @@
+/**
+ * Sidebar & console navigation config (pure data — safe for Server Components).
+ */
+
+export type ConsoleIconName =
+  | "overview"
+  | "orders"
+  | "unmatched"
+  | "key"
+  | "mail"
+  | "webhook"
+  | "review"
+  | "settings"
+  | "merchants"
+  | "payments"
+  | "audit"
+  | "compass"
+  | "sparkles"
+  | "help"
+  | "book"
+  | "palette"
+  | "external";
+
+export interface ConsoleNavItem {
+  label: string;
+  href?: string;
+  icon: ConsoleIconName;
+  badge?: string;
+  disabled?: boolean;
+}
+
+export const MERCHANT_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
+  { label: "Overview", href: "/dashboard", icon: "overview" },
+  { label: "Orders", href: "/dashboard/orders", icon: "orders", badge: "Stage 2" },
+  { label: "Unmatched payments", href: "/dashboard/unmatched", icon: "unmatched", badge: "Stage 4" },
+  { label: "API key", href: "/dashboard/api-key", icon: "key" },
+  { label: "Email forwarding", href: "/dashboard/forwarding", icon: "mail" },
+  { label: "Webhook", href: "/dashboard/webhook", icon: "webhook" },
+  { label: "Leave a review", href: "/dashboard/review", icon: "review" },
+  { label: "Settings", href: "/dashboard/settings", icon: "settings" },
+] as const;
+
+export const ADMIN_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
+  { label: "Overview", href: "/admin", icon: "overview" },
+  { label: "Site settings", href: "/admin/settings", icon: "settings" },
+  { label: "Reviews", href: "/admin/reviews", icon: "review" },
+  { label: "Merchants", icon: "merchants", badge: "Soon", disabled: true },
+  { label: "Payments", icon: "payments", badge: "Soon", disabled: true },
+  { label: "Audit logs", icon: "audit", badge: "Soon", disabled: true },
+] as const;
+
+export const CONSOLE_WEBSITE_ITEMS: readonly ConsoleNavItem[] = [
+  { label: "How it works", href: "/#how-it-works", icon: "compass" },
+  { label: "Features", href: "/#features", icon: "sparkles" },
+  { label: "FAQ", href: "/#faq", icon: "help" },
+  { label: "API Docs", href: "/docs", icon: "book" },
+  { label: "Designs", href: "/designs", icon: "palette" },
+  { label: "View site", href: "/", icon: "external" },
+] as const;

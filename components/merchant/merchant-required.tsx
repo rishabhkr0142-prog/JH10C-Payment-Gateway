@@ -1,0 +1,52 @@
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+export function DashboardPageHeader({
+  eyebrow,
+  title,
+  description,
+  stage,
+}: {
+  eyebrow: string;
+  title: string;
+  description: string;
+  stage?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <Badge tone="line">{eyebrow}</Badge>
+        <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">{title}</h1>
+        <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-fg-muted">{description}</p>
+      </div>
+      {stage ? (
+        <span className="inline-flex h-9 w-fit items-center rounded-lg border border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+          {stage}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function MerchantAccountRequired({ feature }: { feature: string }) {
+  return (
+    <div className="card space-y-4 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-fg">Merchant account required</h2>
+        <Badge tone="line">Stage 1</Badge>
+      </div>
+      <p className="text-[13.5px] leading-relaxed text-fg-muted">
+        You are signed in with Discord, but no merchant store profile is connected in this browser
+        session yet. Create or sign in to a merchant account to manage {feature}.
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button href="/signup" variant="primary" size="sm" className="w-full sm:w-auto">
+          Create merchant account
+        </Button>
+        <Button href="/merchant-login" variant="secondary" size="sm" className="w-full sm:w-auto">
+          Merchant sign in
+        </Button>
+      </div>
+    </div>
+  );
+}

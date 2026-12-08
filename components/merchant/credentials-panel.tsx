@@ -1,0 +1,118 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
+
+/**
+ * API key panel.
+ *
+ * Shows the stored PREFIX only; the full key is never retrievable. Rotating
+ * issues a new key, displays it once, and immediately invalidates the old one
+ * (the server replaces the hash, so nothing else is needed).
+ */
+export function CredentialsPanel({
+  apiKeyPrefix,
+  mode,
+}: {
+  apiKeyPrefix: string;
+  mode: "test" | "live";
+}) {
+  const router = useRouter();
+
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [newKey, setNewKey] = useState<string | null>(null);
+
+  async function rotate() {
+    setBusy(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/merchant/api-key", { method: "POST" });
+      const data = (await response.json().catch(() => ({}))) as { apiKey?: string; error?: string };
+
+      if (!response.ok || !data.apiKey) {
+        setError(data.error ?? "Could not rotate the key.");
+        return;
+      }
+
+      setNewKey(data.apiKey);
+      setConfirming(false);
+      router.refresh();
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card min-w-0 p-5" aria-labelledby="credentials-heading">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="credentials-heading" className="text-[14px] font-semibold tracking-[-0.015em] text-fg">
+            API key
+          </h2>
+          <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+            {mode === "test" ? "test mode" : "live mode"}
+          </p>
+        </div>
+        <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-fg-subtle">
+          Secret
+        </span>
+      </header>
+
+      <div className="mt-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <code className="ds-input min-w-0 flex-1 overflow-x-auto whitespace-nowrap border border-line bg-surface px-3 py-2.5 font-mono text-[12px] text-fg-muted">
+            {apiKeyPrefix}••••••••••••••••
+          </code>
+        </div>
+
+        {newKey ? (
+          <div className="ds-input border border-accent/40 bg-accent-soft p-3">
+            <p className="mb-2 text-[11.5px] text-fg-subtle">
+              New key — copy it now, it will not be shown again.
+            </p>
+            <ApiKeyReveal apiKey={newKey} label="New API key" />
+          </div>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="text-[12px] text-fg">
+            {error}
+          </p>
+        ) : null}
+
+        {confirming ? (
+          <div className="ds-input border border-line-strong bg-surface-hover p-3">
+            <p className="text-[12px] text-fg-muted">
+              Rotating invalidates the current key immediately. Any integration using it will start
+              failing with 401.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button variant="primary" size="sm" onClick={rotate} disabled={busy}>
+                {busy ? "Rotating…" : "Yes, rotate key"}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setConfirming(false)} disabled={busy}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
+            Rotate API key
+          </Button>
+        )}
+
+        <p className="text-[11px] leading-relaxed text-fg-subtle">
+          Send it as <span className="font-mono text-fg-muted">Authorization: Bearer &lt;key&gt;</span>.
+          Only a hash is stored, so a lost key must be rotated.
+        </p>
+      </div>
+    </section>
+  );
+}

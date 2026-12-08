@@ -1,0 +1,70 @@
+import type { Metadata } from "next";
+import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
+import { forwardingAddress } from "@/lib/models/merchants";
+import {
+  DashboardPageHeader,
+  MerchantAccountRequired,
+} from "@/components/merchant/merchant-required";
+import { Button } from "@/components/ui/button";
+
+export const metadata: Metadata = {
+  title: "Settings",
+};
+
+export default async function DashboardSettingsPage() {
+  const { merchant } = await loadDashboardContext("/dashboard/settings");
+
+  return (
+    <div className="space-y-6">
+      <DashboardPageHeader
+        eyebrow="Store Profile"
+        title="Merchant settings"
+        description="Current store configuration, mode status, and quick links to credentials and webhook settings."
+        stage="Stage 1"
+      />
+
+      {merchant ? (
+        <div className="space-y-4">
+          <div className="card divide-y divide-line">
+            <Row label="Store name" value={merchant.branding.name || "Your store"} />
+            <Row label="Gateway mode" value={merchant.mode === "test" ? "Test mode" : "Live mode"} />
+            <Row
+              label="Forwarding status"
+              value={merchant.forwardingVerified ? "Verified" : "Pending verification"}
+            />
+            <Row label="Inbound inbox" value={forwardingAddress(merchant.inboxId)} mono />
+            <Row label="Webhook endpoint" value={merchant.webhookUrl || "Not configured"} mono />
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button href="/dashboard/webhook" variant="primary" size="sm" className="w-full sm:w-auto">
+              Edit webhook URL
+            </Button>
+            <Button href="/dashboard/api-key" variant="secondary" size="sm" className="w-full sm:w-auto">
+              Manage API key
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <MerchantAccountRequired feature="store settings" />
+      )}
+    </div>
+  );
+}
+
+function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <dt className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-fg-subtle">{label}</dt>
+      <dd
+        className={
+          mono
+            ? "break-all font-mono text-[12.5px] text-fg"
+            : "text-[13.5px] font-medium text-fg"
+        }
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
