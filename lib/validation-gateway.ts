@@ -37,6 +37,11 @@ export interface DeleteMerchantInput {
   note: string;
 }
 
+export interface PurgeMerchantInput extends DeleteMerchantInput {
+  forcePurgeRecords: boolean;
+  confirmPurgeWord: string;
+}
+
 export interface AdminMerchantActionInput {
   merchantId: string;
   action: AdminMerchantAction;
@@ -201,6 +206,31 @@ export function validateDeleteMerchant(raw: unknown): Validated<DeleteMerchantIn
   return {
     ok: true,
     value: { confirmEmail, confirmations: [true, true, true], note },
+  };
+}
+
+export function validatePurgeMerchant(raw: unknown): Validated<PurgeMerchantInput> {
+  const base = validateDeleteMerchant(raw);
+  if (!base.ok) return base;
+
+  const body = raw as Record<string, unknown>;
+  const forcePurgeRecords = body.forcePurgeRecords === true;
+  const confirmPurgeWord = String(body.confirmPurgeWord ?? "").trim();
+
+  if (forcePurgeRecords && confirmPurgeWord !== "PURGE") {
+    return {
+      ok: false,
+      error: "Type PURGE in uppercase to force-remove paid records.",
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      ...base.value,
+      forcePurgeRecords,
+      confirmPurgeWord,
+    },
   };
 }
 

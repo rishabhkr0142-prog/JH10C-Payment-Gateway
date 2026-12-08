@@ -43,6 +43,10 @@ export const RATE_LIMITS = {
     perIp: { limit: 8, windowSeconds: 60 * 60 },
     perMerchant: { limit: 5, windowSeconds: 60 * 60 },
   },
+  adminPurge: {
+    perIp: { limit: 15, windowSeconds: 60 * 60 },
+    perAdmin: { limit: 15, windowSeconds: 60 * 60 },
+  },
 } as const;
 
 export function loginKeyIp(ip: string): string {
@@ -91,4 +95,12 @@ export function upiChangeKeyIp(ip: string): string {
 
 export function upiChangeKeyMerchant(merchantId: string): string {
   return `upichange:merchant:${merchantId}`;
+}
+
+export function adminPurgeKeyIp(ip: string): string {
+  return `adminpurge:ip:${ip}`;
+}
+
+export function adminPurgeKeyAdmin(adminDiscordId: string): string {
+  return `adminpurge:admin:${adminDiscordId}`;
 }

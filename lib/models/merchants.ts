@@ -9,9 +9,17 @@ import {
   sealOneTimeApiKey,
   unsealOneTimeApiKey,
 } from "@/lib/auth/gateway-crypto";
-import { writeAudit } from "@/lib/models/audit";
-import { recordUpiChange } from "@/lib/models/upi-changes";
-import { expirePendingOrdersForMerchant } from "@/lib/models/orders";
+import { auditLogsCollection, writeAudit } from "@/lib/models/audit";
+import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes";
+import { expirePendingOrdersForMerchant, ordersCollection } from "@/lib/models/orders";
+import { paymentsCollection } from "@/lib/models/payments";
+import {
+  passwordChangeKeyMerchant,
+  reviewKeyMerchant,
+  signupKeyDiscord,
+  signupKeyEmail,
+  upiChangeKeyMerchant,
+} from "@/lib/rate-limit-policy";
 import type {
   AdminMerchantView,
   MerchantDocument,
@@ -892,6 +900,273 @@ export async function softDeleteMerchantAccount(
 
   const expiredOrders = await expirePendingOrdersForMerchant(merchantId);
   return { ok: true, merchant: toAdminMerchantView(updated), expiredOrders };
+}
+
+export interface PurgeMerchantSummaryCounts {
+  paidOrders: number;
+  nonPaidOrders: number;
+  claimedPayments: number;
+  unmatchedPayments: number;
+  reviewsCount: number;
+}
+
+export async function getMerchantPurgeSummaryCounts(
+  merchantId: string,
+): Promise<PurgeMerchantSummaryCounts> {
+  const [orders, payments, db] = await Promise.all([
+    ordersCollection(),
+    paymentsCollection(),
+    getDb(),
+  ]);
+
+  const [paidOrders, nonPaidOrders, claimedPayments, unmatchedPayments, reviewsCount] =
+    await Promise.all([
+      orders.countDocuments({ merchantId, status: "paid" }),
+      orders.countDocuments({ merchantId, status: { $in: ["pending", "expired"] } }),
+      payments.countDocuments({ merchantId, status: "claimed" }),
+      payments.countDocuments({ merchantId, status: { $in: ["unverified", "unclaimed"] } }),
+      db.collection(COLLECTIONS.reviews).countDocuments({ merchantId }),
+    ]);
+
+  return {
+    paidOrders,
+    nonPaidOrders,
+    claimedPayments,
+    unmatchedPayments,
+    reviewsCount,
+  };
+}
+
+export type PurgeStepId = "permission" | "audit" | "records" | "cleanup" | "merchant" | "done";
+
+export interface PurgeRemovedCounts {
+  orders: number;
+  payments: number;
+  reviews: number;
+  rateLimits: number;
+  upiChanges: number;
+}
+
+export type PurgeMerchantResult =
+  | {
+      ok: true;
+      email: string;
+      discordId: string | null;
+      removedCounts: PurgeRemovedCounts;
+    }
+  | {
+      ok: false;
+      code: "NOT_FOUND" | "NOT_SOFT_DELETED" | "HAS_PAID_RECORDS" | "AUDIT_FAILED" | "PURGE_FAILED";
+      failedStep: PurgeStepId;
+      message: string;
+      paidOrders?: number;
+      claimedPayments?: number;
+    };
+
+/**
+ * Permanently deletes an already soft-deleted merchant, cleaning up
+ * pending/expired orders, unmatched payments, reviews, and rate-limit keys.
+ * Refuses if paid/claimed records exist unless `forcePurgeRecords` is true.
+ * Writes ONE `merchant.purged` audit log BEFORE deleting data and preserves audit logs forever.
+ */
+export async function purgeMerchant(
+  merchantId: string,
+  options: {
+    adminDiscordId: string;
+    adminUsername?: string;
+    note: string;
+    ip: string;
+    forcePurgeRecords?: boolean;
+  },
+): Promise<PurgeMerchantResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      failedStep: "permission",
+      message: "Merchant not found.",
+    };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      failedStep: "permission",
+      message: "Merchant not found.",
+    };
+  }
+
+  if (resolveMerchantStatus(current) !== "deleted") {
+    return {
+      ok: false,
+      code: "NOT_SOFT_DELETED",
+      failedStep: "permission",
+      message: "Merchant must be soft-deleted before permanent deletion.",
+    };
+  }
+
+  const summary = await getMerchantPurgeSummaryCounts(merchantId);
+  if ((summary.paidOrders > 0 || summary.claimedPayments > 0) && !options.forcePurgeRecords) {
+    const message =
+      summary.paidOrders > 0
+        ? `This merchant has ${summary.paidOrders} paid order${summary.paidOrders === 1 ? "" : "s"}. Records must be kept.`
+        : `This merchant has ${summary.claimedPayments} matched payment record${summary.claimedPayments === 1 ? "" : "s"}. Records must be kept.`;
+
+    return {
+      ok: false,
+      code: "HAS_PAID_RECORDS",
+      failedStep: "permission",
+      message,
+      paidOrders: summary.paidOrders,
+      claimedPayments: summary.claimedPayments,
+    };
+  }
+
+  const db = await getDb();
+  const [orders, payments, auditLogs, upiChanges] = await Promise.all([
+    ordersCollection(),
+    paymentsCollection(),
+    auditLogsCollection(),
+    upiChangesCollection(),
+  ]);
+  const reviews = db.collection(COLLECTIONS.reviews);
+  const rateLimits = db.collection(COLLECTIONS.rateLimits);
+
+  const rateLimitKeys = [
+    signupKeyEmail(current.email),
+    passwordChangeKeyMerchant(merchantId),
+    upiChangeKeyMerchant(merchantId),
+    reviewKeyMerchant(merchantId),
+  ];
+  if (current.discordId) {
+    rateLimitKeys.push(signupKeyDiscord(current.discordId));
+    rateLimitKeys.push(`signup:${current.discordId}`);
+  }
+
+  const ordersFilter = options.forcePurgeRecords
+    ? { merchantId }
+    : { merchantId, status: { $in: ["pending" as const, "expired" as const] } };
+  const paymentsFilter = options.forcePurgeRecords
+    ? { merchantId }
+    : { merchantId, status: { $in: ["unverified" as const, "unclaimed" as const] } };
+
+  const plannedCounts: PurgeRemovedCounts = {
+    orders: options.forcePurgeRecords
+      ? summary.paidOrders + summary.nonPaidOrders
+      : summary.nonPaidOrders,
+    payments: options.forcePurgeRecords
+      ? summary.claimedPayments + summary.unmatchedPayments
+      : summary.unmatchedPayments,
+    reviews: summary.reviewsCount,
+    rateLimits: await rateLimits.countDocuments({ key: { $in: rateLimitKeys } }),
+    upiChanges: await upiChanges.countDocuments({ merchantId }),
+  };
+
+  // Write ONE audit entry BEFORE removing any data; auditLogs itself is never deleted.
+  try {
+    await auditLogs.insertOne({
+      actor: options.adminDiscordId,
+      action: "merchant.purged",
+      merchantId,
+      details: {
+        email: current.email,
+        discordId: current.discordId ?? null,
+        adminDiscordId: options.adminDiscordId,
+        adminUsername: options.adminUsername ?? "",
+        counts: plannedCounts,
+        forcePurgeRecords: Boolean(options.forcePurgeRecords),
+        note: options.note,
+      },
+      ip: options.ip.slice(0, 64),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("[purgeMerchant] Failed to write audit log:", error);
+    return {
+      ok: false,
+      code: "AUDIT_FAILED",
+      failedStep: "audit",
+      message: "Could not save audit log before purging.",
+    };
+  }
+
+  let deletedOrdersCount = 0;
+  let deletedPaymentsCount = 0;
+  let deletedUpiChangesCount = 0;
+  try {
+    const [ordersRes, paymentsRes, upiRes] = await Promise.all([
+      orders.deleteMany(ordersFilter),
+      payments.deleteMany(paymentsFilter),
+      upiChanges.deleteMany({ merchantId }),
+    ]);
+    deletedOrdersCount = ordersRes.deletedCount;
+    deletedPaymentsCount = paymentsRes.deletedCount;
+    deletedUpiChangesCount = upiRes.deletedCount;
+  } catch (error) {
+    console.error("[purgeMerchant] Failed removing orders/payments:", error);
+    return {
+      ok: false,
+      code: "PURGE_FAILED",
+      failedStep: "records",
+      message: "Failed while removing orders and payments.",
+    };
+  }
+
+  let deletedReviewsCount = 0;
+  let deletedRateLimitsCount = 0;
+  try {
+    const [reviewsRes, rateLimitsRes] = await Promise.all([
+      reviews.deleteMany({ merchantId }),
+      rateLimits.deleteMany({ key: { $in: rateLimitKeys } }),
+    ]);
+    deletedReviewsCount = reviewsRes.deletedCount;
+    deletedRateLimitsCount = rateLimitsRes.deletedCount;
+  } catch (error) {
+    console.error("[purgeMerchant] Failed removing reviews/rateLimits:", error);
+    return {
+      ok: false,
+      code: "PURGE_FAILED",
+      failedStep: "cleanup",
+      message: "Failed while removing reviews and rate-limit keys.",
+    };
+  }
+
+  try {
+    const merchants = await merchantsCollection();
+    const deleteRes = await merchants.deleteOne({ _id: current._id, status: "deleted" });
+    if (deleteRes.deletedCount === 0) {
+      return {
+        ok: false,
+        code: "PURGE_FAILED",
+        failedStep: "merchant",
+        message: "Merchant document could not be removed cleanly.",
+      };
+    }
+  } catch (error) {
+    console.error("[purgeMerchant] Failed removing merchant record:", error);
+    return {
+      ok: false,
+      code: "PURGE_FAILED",
+      failedStep: "merchant",
+      message: "Failed while removing merchant document.",
+    };
+  }
+
+  return {
+    ok: true,
+    email: current.email,
+    discordId: current.discordId ?? null,
+    removedCounts: {
+      orders: deletedOrdersCount,
+      payments: deletedPaymentsCount,
+      reviews: deletedReviewsCount,
+      rateLimits: deletedRateLimitsCount,
+      upiChanges: deletedUpiChangesCount,
+    },
+  };
 }
 
 /** Replaces the API key hash/prefix and returns nothing secret. */

@@ -34,6 +34,10 @@ html[data-design="noir-mono"],
   --ds-accent-2: #d4d4d4;
   --ds-accent-soft: rgba(255, 255, 255, 0.08);
   --ds-accent-glow: rgba(255, 255, 255, 0.14);
+  --ds-success: #4ade80;
+  --ds-danger: #f87171;
+  --ds-danger-bg: #dc2626;
+  --ds-danger-hover: #b91c1c;
 
   --ds-font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -98,6 +102,10 @@ html[data-design="emerald-ledger"],
   --ds-accent-2: #0f766e;
   --ds-accent-soft: rgba(4, 120, 87, 0.1);
   --ds-accent-glow: rgba(4, 120, 87, 0.18);
+  --ds-success: #047857;
+  --ds-danger: #b91c1c;
+  --ds-danger-bg: #dc2626;
+  --ds-danger-hover: #b91c1c;
 
   --ds-font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
@@ -162,6 +170,10 @@ html[data-design="cobalt-swiss"],
   --ds-accent-2: #9a3412;
   --ds-accent-soft: rgba(29, 78, 216, 0.09);
   --ds-accent-glow: rgba(29, 78, 216, 0.18);
+  --ds-success: #047857;
+  --ds-danger: #b91c1c;
+  --ds-danger-bg: #dc2626;
+  --ds-danger-hover: #b91c1c;
 
   --ds-font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--font-space), ui-sans-serif, system-ui, sans-serif;
@@ -226,6 +238,10 @@ html[data-design="violet-aurora"],
   --ds-accent-2: #22d3ee;
   --ds-accent-soft: rgba(124, 58, 237, 0.18);
   --ds-accent-glow: rgba(124, 58, 237, 0.34);
+  --ds-success: #4ade80;
+  --ds-danger: #f87171;
+  --ds-danger-bg: #dc2626;
+  --ds-danger-hover: #b91c1c;
 
   --ds-font-sans: var(--font-dm), ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
@@ -290,6 +306,10 @@ html[data-design="amber-obsidian"],
   --ds-accent-2: #fde68a;
   --ds-accent-soft: rgba(245, 158, 11, 0.13);
   --ds-accent-glow: rgba(245, 158, 11, 0.28);
+  --ds-success: #4ade80;
+  --ds-danger: #f87171;
+  --ds-danger-bg: #dc2626;
+  --ds-danger-hover: #b91c1c;
 
   --ds-font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--font-playfair), ui-serif, Georgia, serif;
@@ -347,6 +367,10 @@ html[data-design="amber-obsidian"],
   --color-accent-hover: var(--ds-accent-hover);
   --color-accent-2: var(--ds-accent-2);
   --color-accent-soft: var(--ds-accent-soft);
+  --color-success: var(--ds-success);
+  --color-danger: var(--ds-danger);
+  --color-danger-bg: var(--ds-danger-bg);
+  --color-danger-hover: var(--ds-danger-hover);
 
   --font-sans: var(--ds-font-sans);
   --font-display: var(--ds-font-display);

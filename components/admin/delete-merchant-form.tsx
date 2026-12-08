@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AdminCard, Field, inputClass, textareaClass } from "@/components/admin/form-controls";
+import {
+  DeleteProgressPanel,
+  replayServerSteps,
+  type ProgressStep,
+} from "@/components/admin/delete-progress-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -26,20 +31,31 @@ const CONFIRMATION_LABELS = [
   "I understand this action cannot be undone.",
 ] as const;
 
+const SOFT_DELETE_STEP_DEFS = [
+  { id: "permission", label: "Checking permission" },
+  { id: "revoke", label: "Revoking API key and login" },
+  { id: "orders", label: "Expiring pending orders" },
+  { id: "audit", label: "Saving audit log" },
+  { id: "done", label: "Done" },
+] as const;
+
 export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSummary }) {
   const router = useRouter();
   const [checks, setChecks] = useState<[boolean, boolean, boolean]>([false, false, false]);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [steps, setSteps] = useState<ProgressStep[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const allChecked = checks[0] && checks[1] && checks[2];
   const emailMatches =
     confirmEmail.trim().toLowerCase() === merchant.email.trim().toLowerCase();
-  const canSubmit = allChecked && emailMatches && !submitting;
+  const canSubmit = allChecked && emailMatches && !submitting && !successMessage;
 
   function toggleCheck(index: 0 | 1 | 2) {
+    if (submitting) return;
     setChecks((prev) => {
       const next: [boolean, boolean, boolean] = [...prev];
       next[index] = !next[index];
@@ -53,6 +69,15 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
 
     setSubmitting(true);
     setError(null);
+    setSuccessMessage(null);
+    setSteps(
+      SOFT_DELETE_STEP_DEFS.map((step, index) => ({
+        id: step.id,
+        label: step.label,
+        status: index === 0 ? "running" : "pending",
+      })),
+    );
+
     try {
       const response = await fetch(
         `/api/admin/merchants/${encodeURIComponent(merchant.id)}/delete`,
@@ -67,17 +92,42 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
         },
       );
 
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        failedStep?: string;
+        steps?: ProgressStep[];
+      };
+
+      const ok = Boolean(response.ok && data.ok);
+      await replayServerSteps({
+        stepDefs: SOFT_DELETE_STEP_DEFS,
+        serverSteps: data.steps,
+        ok,
+        failedStep: data.failedStep ?? "permission",
+        onUpdate: setSteps,
+      });
+
+      if (!ok) {
         setError(data.error ?? "Could not delete merchant.");
+        setSubmitting(false);
         return;
       }
 
-      router.replace("/admin/merchants");
-      router.refresh();
+      setSuccessMessage("Merchant soft deleted");
+      setTimeout(() => {
+        router.replace("/admin/merchants");
+        router.refresh();
+      }, 1500);
     } catch {
+      setSteps(
+        SOFT_DELETE_STEP_DEFS.map((step, index) => ({
+          id: step.id,
+          label: step.label,
+          status: index === 0 ? "failed" : "pending",
+        })),
+      );
       setError("Network error. Please try again.");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -107,9 +157,8 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
         </dl>
 
         <p className="mt-4 rounded-xl border border-line-strong bg-surface-hover px-3.5 py-2.5 text-[12px] leading-relaxed text-fg-muted">
-          <strong className="font-medium text-fg">Admin note:</strong> Keeping historical records
-          means the unique index stays active on this email. This merchant email cannot sign up again
-          unless an administrator explicitly removes the old database document later.
+          <strong className="font-medium text-fg">Admin note:</strong> The email stays reserved
+          until you permanently delete this merchant from the Deleted tab.
         </p>
       </AdminCard>
 
@@ -118,7 +167,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
         description="Complete every check below and type the exact merchant email to proceed."
       >
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
-          <fieldset className="space-y-2.5">
+          <fieldset className="space-y-2.5" disabled={submitting || Boolean(successMessage)}>
             <legend className="sr-only">Deletion acknowledgements</legend>
             {CONFIRMATION_LABELS.map((label, index) => {
               const i = index as 0 | 1 | 2;
@@ -130,6 +179,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
                   <input
                     type="checkbox"
                     checked={checks[i]}
+                    disabled={submitting || Boolean(successMessage)}
                     onChange={() => toggleCheck(i)}
                     className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ds-accent)]"
                   />
@@ -149,6 +199,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
               autoComplete="off"
               spellCheck={false}
               required
+              disabled={submitting || Boolean(successMessage)}
               value={confirmEmail}
               onChange={(event) => setConfirmEmail(event.target.value)}
               placeholder={merchant.email}
@@ -161,6 +212,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
               id="delete-note"
               rows={2}
               maxLength={400}
+              disabled={submitting || Boolean(successMessage)}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               placeholder="Optional reason recorded in auditLogs…"
@@ -168,23 +220,36 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
             />
           </Field>
 
-          {error ? (
-            <p role="alert" className="ds-input border border-line-strong bg-surface-hover px-3 py-2 text-[12px] text-fg">
-              {error}
-            </p>
+          {steps ? (
+            <DeleteProgressPanel
+              steps={steps}
+              error={error}
+              successMessage={successMessage}
+            />
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <Link
-              href="/admin/merchants"
-              className="ds-btn inline-flex min-h-10 items-center border border-line-strong px-4 text-[13px] font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
-            >
-              Cancel
-            </Link>
-            <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
-              {submitting ? "Deleting merchant…" : "Delete merchant"}
-            </Button>
-          </div>
+          {!submitting && !successMessage ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <Link
+                href="/admin/merchants"
+                className="ds-btn inline-flex min-h-10 items-center border border-line-strong px-4 text-[13px] font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
+              >
+                Cancel
+              </Link>
+              <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
+                Delete merchant
+              </Button>
+            </div>
+          ) : (
+            <div className="flex justify-start pt-1">
+              <span
+                aria-disabled="true"
+                className="ds-btn inline-flex min-h-10 cursor-not-allowed items-center border border-line px-4 text-[13px] font-medium text-fg-subtle opacity-60"
+              >
+                Cancel
+              </span>
+            </div>
+          )}
         </form>
       </AdminCard>
     </div>

@@ -45,16 +45,23 @@ export default async function AdminDeleteMerchantPage({
           <p className="mt-1.5 text-[13.5px] text-fg-muted">
             {merchant.email} was soft-deleted on{" "}
             {merchant.deletedAt ? new Date(merchant.deletedAt).toLocaleString("en-IN") : "—"}.
-            Orders ({totals.paidCount} paid) and audit logs remain preserved. The email unique
-            index stays locked until an admin removes the record manually.
+            The email stays reserved until you permanently delete this merchant from the Deleted tab.
           </p>
         </div>
-        <Link
-          href="/admin/merchants"
-          className="ds-btn inline-flex min-h-10 items-center border border-line-strong px-4 text-[13px] font-medium text-fg hover:bg-surface-hover"
-        >
-          Back to merchants
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/merchants"
+            className="ds-btn inline-flex min-h-10 items-center border border-line-strong px-4 text-[13px] font-medium text-fg hover:bg-surface-hover"
+          >
+            Back to merchants
+          </Link>
+          <Link
+            href={`/admin/merchants/${encodeURIComponent(merchantId)}/purge`}
+            className="ds-btn inline-flex min-h-10 items-center bg-danger-bg px-4 text-[13px] font-medium text-white hover:bg-danger-hover"
+          >
+            Delete permanently
+          </Link>
+        </div>
       </div>
     );
   }

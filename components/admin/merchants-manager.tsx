@@ -357,7 +357,16 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                         >
                           Details
                         </Button>
-                        <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                        {merchant.status === "deleted" ? (
+                          <Link
+                            href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
+                            className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
+                          >
+                            Delete permanently
+                          </Link>
+                        ) : (
+                          <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -412,7 +421,16 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                   <Button variant="secondary" size="sm" onClick={() => openDetailDrawer(merchant)}>
                     Details
                   </Button>
-                  <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                  {merchant.status === "deleted" ? (
+                    <Link
+                      href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
+                      className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
+                    >
+                      Delete permanently
+                    </Link>
+                  ) : (
+                    <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                  )}
                 </div>
               </li>
             ))}
@@ -582,10 +600,18 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
               ) : null}
 
               {drawerMerchant.status === "deleted" ? (
-                <div className="space-y-1.5 rounded-xl border border-line-strong bg-surface-hover p-3.5 text-[12.5px]">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-                    Soft deleted
-                  </p>
+                <div className="space-y-3 rounded-xl border border-line-strong bg-surface-hover p-3.5 text-[12.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+                      Soft deleted
+                    </p>
+                    <Link
+                      href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/purge`}
+                      className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12px] font-medium text-white transition-colors hover:bg-danger-hover"
+                    >
+                      Delete permanently
+                    </Link>
+                  </div>
                   <p className="text-fg">
                     Deleted on {formatStamp(drawerMerchant.deletedAt)}
                     {drawerMerchant.deletedBy ? ` by ${drawerMerchant.deletedBy}` : ""}
@@ -594,8 +620,8 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                     <p className="text-fg-muted">Reason: {drawerMerchant.deleteNote}</p>
                   ) : null}
                   <p className="text-[11.5px] text-fg-subtle">
-                    Admin-only note: this email stays reserved on the unique index to preserve
-                    order/audit history until manually removed.
+                    The email stays reserved until you permanently delete this merchant from the
+                    Deleted tab.
                   </p>
                 </div>
               ) : (

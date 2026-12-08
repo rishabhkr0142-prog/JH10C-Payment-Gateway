@@ -14,6 +14,7 @@ import {
   findMerchantByEmail,
   insertPendingMerchant,
   merchantIdString,
+  resolveMerchantStatus,
 } from "@/lib/models/merchants";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
@@ -79,29 +80,50 @@ export async function POST(request: Request) {
   try {
     const existingByDiscord = await findMerchantByDiscordId(discordSession.discordId);
     if (existingByDiscord) {
+      const existingStatus = resolveMerchantStatus(existingByDiscord);
       await writeAudit({
         actor: discordSession.discordId,
-        action: "merchant.signup.duplicate_discord",
+        action:
+          existingStatus === "deleted"
+            ? "merchant.signup.deleted_discord"
+            : "merchant.signup.duplicate_discord",
         merchantId: merchantIdString(existingByDiscord),
-        details: { status: existingByDiscord.status },
+        details: { status: existingStatus },
         ip,
       });
       return NextResponse.json(
-        { error: "You already have a merchant request on file. Open your dashboard to view its status." },
+        {
+          error:
+            existingStatus === "deleted"
+              ? "This account was removed by admin. Please contact support."
+              : "You already have a merchant request on file. Open your dashboard to view its status.",
+        },
         { status: 409 },
       );
     }
 
     const existingByEmail = await findMerchantByEmail(email);
     if (existingByEmail) {
-      // Do not confirm whether the email belongs to another account.
+      const existingStatus = resolveMerchantStatus(existingByEmail);
+      // Do not confirm active accounts exist; surface admin removal if deleted.
       await writeAudit({
         actor: discordSession.discordId,
-        action: "merchant.signup.duplicate_email",
+        action:
+          existingStatus === "deleted"
+            ? "merchant.signup.deleted_email"
+            : "merchant.signup.duplicate_email",
         details: {},
         ip,
       });
-      return NextResponse.json({ error: GENERIC_SIGNUP_ERROR }, { status: 409 });
+      return NextResponse.json(
+        {
+          error:
+            existingStatus === "deleted"
+              ? "This account was removed by admin. Please contact support."
+              : GENERIC_SIGNUP_ERROR,
+        },
+        { status: 409 },
+      );
     }
 
     const passwordHash = await bcrypt.hash(password, 12);

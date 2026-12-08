@@ -10,14 +10,32 @@ import { clientIp } from "@/lib/rate-limit";
 import { revalidatePublicSite } from "@/lib/revalidate";
 import { validateDeleteMerchant } from "@/lib/validation-gateway";
 
-/**
- * POST /api/admin/merchants/[id]/delete
- *
- * Soft-deletes a merchant account (`status: "deleted"`), revokes API keys,
- * webhook secrets, and active sessions, expires pending orders, preserves
- * historical orders/payments/audit logs, and keeps the unique email index
- * intact. Requires `[true, true, true]` confirmations + exact email match.
- */
+export type SoftDeleteStepId = "permission" | "revoke" | "orders" | "audit" | "done";
+
+export interface WorkflowStepResult {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "failed";
+}
+
+const STEP_DEFS: ReadonlyArray<{ id: SoftDeleteStepId; label: string }> = [
+  { id: "permission", label: "Checking permission" },
+  { id: "revoke", label: "Revoking API key and login" },
+  { id: "orders", label: "Expiring pending orders" },
+  { id: "audit", label: "Saving audit log" },
+  { id: "done", label: "Done" },
+];
+
+function buildSteps(failedAt?: SoftDeleteStepId): WorkflowStepResult[] {
+  if (!failedAt) {
+    return STEP_DEFS.map((step) => ({ ...step, status: "done" }));
+  }
+  const failIndex = STEP_DEFS.findIndex((s) => s.id === failedAt);
+  return STEP_DEFS.map((step, index) => ({
+    ...step,
+    status: index < failIndex ? "done" : index === failIndex ? "failed" : "pending",
+  }));
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +45,17 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const guard = await guardAdminMutation(request);
-  if (!guard.ok || !guard.discordId) return guard.response!;
+  if (!guard.ok || !guard.discordId) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Forbidden.",
+        failedStep: "permission",
+        steps: buildSteps("permission"),
+      },
+      { status: guard.response?.status ?? 403 },
+    );
+  }
 
   const { id } = await params;
 
@@ -35,23 +63,52 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Invalid JSON body.",
+        failedStep: "permission",
+        steps: buildSteps("permission"),
+      },
+      { status: 400 },
+    );
   }
 
   const parsed = validateDeleteMerchant(body);
   if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: 400 });
+    return NextResponse.json(
+      {
+        ok: false,
+        error: parsed.error,
+        failedStep: "permission",
+        steps: buildSteps("permission"),
+      },
+      { status: 400 },
+    );
   }
 
   try {
     const target = await findMerchantById(id);
     if (!target) {
-      return NextResponse.json({ error: "Merchant not found." }, { status: 404 });
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Merchant not found.",
+          failedStep: "permission",
+          steps: buildSteps("permission"),
+        },
+        { status: 404 },
+      );
     }
 
     if (parsed.value.confirmEmail !== target.email.trim().toLowerCase()) {
       return NextResponse.json(
-        { error: "Typed email does not match this merchant's email address." },
+        {
+          ok: false,
+          error: "Typed email does not match this merchant's email address.",
+          failedStep: "permission",
+          steps: buildSteps("permission"),
+        },
         { status: 400 },
       );
     }
@@ -63,7 +120,12 @@ export async function POST(
 
     if (!result.ok) {
       return NextResponse.json(
-        { error: result.message },
+        {
+          ok: false,
+          error: result.message,
+          failedStep: "revoke",
+          steps: buildSteps("revoke"),
+        },
         { status: result.code === "NOT_FOUND" ? 404 : 409 },
       );
     }
@@ -84,11 +146,24 @@ export async function POST(
     log.info("admin/merchants/delete", `Soft-deleted merchant ${id} by ${guard.discordId}`);
 
     return NextResponse.json(
-      { ok: true, merchant: result.merchant, expiredOrders: result.expiredOrders },
+      {
+        ok: true,
+        merchant: result.merchant,
+        expiredOrders: result.expiredOrders,
+        steps: buildSteps(),
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
     log.error("admin/merchants/delete", "Failed to delete merchant", error);
-    return NextResponse.json({ error: publicError(error) }, { status: 500 });
+    return NextResponse.json(
+      {
+        ok: false,
+        error: publicError(error),
+        failedStep: "orders",
+        steps: buildSteps("orders"),
+      },
+      { status: 500 },
+    );
   }
 }
