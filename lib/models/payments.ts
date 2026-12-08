@@ -2,25 +2,72 @@ import "server-only";
 
 import type { Collection, Filter, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import { ensureInboundIndexes } from "@/lib/models/inbound-tokens";
+import type { ParsedFamAppPayment } from "@/lib/inbound/parser";
 import type { PaymentDocument, PaymentStatus } from "@/lib/models/gateway-types";
 
 /**
  * Payment model — one document per UPI credit observed in a merchant's inbox.
  *
- * Created by the inbound-email parser (Stage 3), consumed by the verifier
- * (Stage 4). Until then this module only provides the read/query surface the
- * dashboard needs, so Stage 1 can ship without pretending the parser works.
- *
  * `status`:
- *   - "unverified" → DKIM failed; stored for the merchant to inspect, never
- *                    auto-approved.
- *   - "unclaimed"  → verified, waiting for a matching order claim.
- *   - "claimed"    → atomically attached to exactly one paid order.
+ *   - "unmatched"  → DKIM-verified & parsed in Stage 3, waiting for Stage 4 matching.
+ *   - "unclaimed"  → legacy Stage 1 unmatched status alias.
+ *   - "unverified" → legacy unverified status.
+ *   - "claimed"    → atomically attached to exactly one paid order (Stage 4).
  */
 
 export async function paymentsCollection(): Promise<Collection<PaymentDocument>> {
   const db = await getDb();
   return db.collection<PaymentDocument>(COLLECTIONS.payments);
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+export type InsertInboundPaymentResult =
+  | { outcome: "accepted"; paymentId: string }
+  | { outcome: "duplicate" };
+
+/**
+ * Inserts a DKIM-verified FamApp credit as `"unmatched"`.
+ * Relies on `(merchantId, utr)` and `(merchantId, messageIdHash)` unique indexes
+ * so duplicate or concurrent deliveries are strictly idempotent.
+ */
+export async function insertInboundPayment(
+  merchantId: string,
+  payment: ParsedFamAppPayment,
+): Promise<InsertInboundPaymentResult> {
+  await ensureInboundIndexes();
+  const collection = await paymentsCollection();
+
+  const document: PaymentDocument = {
+    merchantId,
+    utr: payment.utr,
+    amountPaise: payment.amountPaise,
+    paymentTimeUtc: payment.paymentTimeUtc,
+    famTransactionId: payment.famTransactionId,
+    messageIdHash: payment.messageIdHash,
+    rawSha256: payment.rawSha256,
+    status: "unmatched",
+    timeMismatch: payment.timeMismatch,
+    createdAt: new Date().toISOString(),
+  };
+
+  try {
+    const result = await collection.insertOne(document);
+    return { outcome: "accepted", paymentId: result.insertedId.toString() };
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      return { outcome: "duplicate" };
+    }
+    throw error;
+  }
 }
 
 export async function findPaymentByUtr(
@@ -31,15 +78,22 @@ export async function findPaymentByUtr(
   return collection.findOne({ merchantId, utr });
 }
 
-/** "Unmatched payments" page: credits that never found an order. */
+/** "Unmatched payments" page: verified credits waiting for matching or manual settlement. */
 export async function listUnmatchedPayments(
   merchantId: string,
-  limit = 25,
+  limit = 50,
 ): Promise<WithId<PaymentDocument>[]> {
   const collection = await paymentsCollection();
-  const filter: Filter<PaymentDocument> = { merchantId, status: "unclaimed" };
+  const filter: Filter<PaymentDocument> = {
+    merchantId,
+    status: { $in: ["unmatched", "unclaimed"] },
+  };
 
-  return collection.find(filter).sort({ receivedAt: -1 }).limit(Math.min(limit, 100)).toArray();
+  return collection
+    .find(filter)
+    .sort({ paymentTimeUtc: -1, createdAt: -1, receivedAt: -1 })
+    .limit(Math.min(limit, 100))
+    .toArray();
 }
 
 export async function listPaymentsForMerchant(options: {
@@ -53,12 +107,15 @@ export async function listPaymentsForMerchant(options: {
 
   return collection
     .find(filter)
-    .sort({ receivedAt: -1 })
+    .sort({ paymentTimeUtc: -1, createdAt: -1, receivedAt: -1 })
     .limit(Math.min(options.limit ?? 25, 100))
     .toArray();
 }
 
 export async function countUnmatchedPayments(merchantId: string): Promise<number> {
   const collection = await paymentsCollection();
-  return collection.countDocuments({ merchantId, status: "unclaimed" });
+  return collection.countDocuments({
+    merchantId,
+    status: { $in: ["unmatched", "unclaimed"] },
+  });
 }

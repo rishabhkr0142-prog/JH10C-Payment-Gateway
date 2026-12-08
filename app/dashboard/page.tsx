@@ -4,11 +4,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import {
+  activeForwardingConfirmation,
+  ensureMerchantInboxId,
   findMerchantByDiscordId,
   findMerchantById,
+  forwardingAddress,
   isSessionVersionValid,
   merchantIdString,
-  forwardingAddress,
+  normalizeInboundStats,
   resolveMerchantStatus,
   syncMerchantPendingUpi,
   toMerchantView,
@@ -152,6 +155,10 @@ export default async function DashboardPage() {
     );
   }
 
+  if (!merchant.inboxId) {
+    merchant = await ensureMerchantInboxId(merchant);
+  }
+
   const merchantId = merchantIdString(merchant);
 
   const [totals, unmatched, paidCount, existingReview] = await Promise.all([
@@ -214,8 +221,10 @@ export default async function DashboardPage() {
         <div className="min-w-0">
           <ForwardingPanel
             forwardingAddress={forwardingAddress(merchant.inboxId)}
-            verified={merchant.forwardingVerified}
-            confirmUrl={merchant.forwardingConfirmUrl}
+            verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
+            confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
+            stats={normalizeInboundStats(merchant.inboundStats)}
+            canRotate={true}
           />
         </div>
       </div>

@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
 import { merchantIdString } from "@/lib/models/merchants";
-import { countUnmatchedPayments } from "@/lib/models/payments";
-import { DashboardPageHeader } from "@/components/merchant/merchant-required";
+import { listUnmatchedPayments } from "@/lib/models/payments";
+import { formatPaise } from "@/lib/money";
+import {
+  DashboardPageHeader,
+  MerchantAccountRequired,
+} from "@/components/merchant/merchant-required";
 import { StatTile } from "@/components/merchant/stat-tile";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,45 +15,152 @@ export const metadata: Metadata = {
   title: "Unmatched payments",
 };
 
+function formatPaymentTime(iso: string | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export default async function DashboardUnmatchedPage() {
   const { merchant } = await loadDashboardContext("/dashboard/unmatched");
-  const unmatchedCount = merchant ? await countUnmatchedPayments(merchantIdString(merchant)) : 0;
+
+  if (!merchant) {
+    return (
+      <div className="space-y-6">
+        <DashboardPageHeader
+          eyebrow="Reconciliation"
+          title="Unmatched payments"
+          description="DKIM-verified FamApp credit emails ingested for your store appear here until matched to an order in Stage 4."
+          stage="Stage 3"
+        />
+        <MerchantAccountRequired feature="unmatched payments" />
+      </div>
+    );
+  }
+
+  const merchantId = merchantIdString(merchant);
+  const payments = await listUnmatchedPayments(merchantId, 50);
 
   return (
     <div className="space-y-6">
       <DashboardPageHeader
         eyebrow="Reconciliation"
         title="Unmatched payments"
-        description="Forwarded FamPay credits that arrive without a matching open order will land here for manual settlement or refund."
-        stage="Coming in Stage 4"
+        description="DKIM-verified FamApp credit receipts saved for your store. Automatic order matching ships in Stage 4."
+        stage="Stage 3"
       />
 
-      {merchant ? (
-        <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-          <StatTile label="Waiting review" value={String(unmatchedCount)} />
-          <StatTile label="Mode" value={merchant.mode === "test" ? "Test" : "Live"} />
-        </div>
-      ) : null}
-
-      <div className="card space-y-4 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-fg">Coming in Stage 4</h2>
-          <Badge tone="line">Stage 4</Badge>
-        </div>
-        <p className="text-[13.5px] leading-relaxed text-fg-muted">
-          Inbound receipt matching and manual unmatched-payment resolution are scheduled for Stage
-          4. Your store currently has <strong className="font-medium text-fg">{unmatchedCount}</strong>{" "}
-          unmatched payments recorded in the database.
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button href="/dashboard/forwarding" variant="secondary" size="sm" className="w-full sm:w-auto">
-            View forwarding setup
-          </Button>
-          <Button href="/dashboard" variant="ghost" size="sm" className="w-full sm:w-auto">
-            Back to overview
-          </Button>
-        </div>
+      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+        <StatTile label="Unmatched receipts" value={String(payments.length)} />
+        <StatTile label="Mode" value={merchant.mode === "test" ? "Test" : "Live"} />
       </div>
+
+      {payments.length === 0 ? (
+        <div className="card space-y-4 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-fg">No unmatched payments yet</h2>
+            <Badge tone="line">Stage 3 ready</Badge>
+          </div>
+          <p className="text-[13.5px] leading-relaxed text-fg-muted">
+            Once FamApp credit receipts are forwarded to your inbound address and pass DKIM checks, they will appear here automatically.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button href="/dashboard/forwarding" variant="secondary" size="sm" className="w-full sm:w-auto">
+              View forwarding setup
+            </Button>
+            <Button href="/dashboard" variant="ghost" size="sm" className="w-full sm:w-auto">
+              Back to overview
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Desktop table */}
+          <div className="card hidden overflow-x-auto md:block">
+            <table className="w-full text-left text-[12.5px]">
+              <thead className="border-b border-line font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+                <tr>
+                  <th className="px-4 py-3">UTR</th>
+                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Payment time</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {payments.map((payment) => {
+                  const id = payment._id.toString();
+                  const timestamp =
+                    payment.paymentTimeUtc ?? payment.paidAt ?? payment.receivedAt ?? payment.createdAt;
+                  return (
+                    <tr key={id} className="hover:bg-surface-hover/50">
+                      <td className="px-4 py-3 font-mono text-fg">{payment.utr}</td>
+                      <td className="px-4 py-3 font-medium tabular-nums text-fg">
+                        {formatPaise(payment.amountPaise)}
+                      </td>
+                      <td className="px-4 py-3 text-fg-muted">
+                        <span>{formatPaymentTime(timestamp)}</span>
+                        {payment.timeMismatch ? (
+                          <span className="ml-2 inline-flex rounded border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">
+                            Time mismatch
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone="line">{payment.status}</Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile card list (<768px) */}
+          <ul className="space-y-3 md:hidden">
+            {payments.map((payment) => {
+              const id = payment._id.toString();
+              const timestamp =
+                payment.paymentTimeUtc ?? payment.paidAt ?? payment.receivedAt ?? payment.createdAt;
+              return (
+                <li key={id} className="card space-y-2.5 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-mono text-[13px] font-medium text-fg">{payment.utr}</span>
+                    <Badge tone="line">{payment.status}</Badge>
+                  </div>
+                  <dl className="space-y-1 text-[12px]">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-subtle">Amount</dt>
+                      <dd className="font-medium tabular-nums text-fg">
+                        {formatPaise(payment.amountPaise)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-fg-subtle">Payment time</dt>
+                      <dd className="text-right text-fg-muted">{formatPaymentTime(timestamp)}</dd>
+                    </div>
+                    {payment.timeMismatch ? (
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-fg-subtle">Clock check</dt>
+                        <dd className="font-mono text-[11px] text-fg-subtle">Time mismatch (&gt;3m)</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

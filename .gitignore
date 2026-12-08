@@ -41,3 +41,7 @@ yarn-error.log*
 /prod-*.png
 /crop*.png
 /tmp-*.cjs
+
+# private email samples (contain personal data — never commit)
+private-samples/
+*.eml

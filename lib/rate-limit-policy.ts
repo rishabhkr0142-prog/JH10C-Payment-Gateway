@@ -57,6 +57,15 @@ export const RATE_LIMITS = {
     perIp: { limit: 15, windowSeconds: 60 * 60 },
     perAdmin: { limit: 15, windowSeconds: 60 * 60 },
   },
+  /** Stage 3 inbound email ingestion cap per merchant. */
+  inboundIngestion: {
+    perMerchant: { limit: 60, windowSeconds: 60 * 60 },
+  },
+  /** Forwarding address rotation cap per merchant and IP. */
+  rotateForwarding: {
+    perMerchant: { limit: 10, windowSeconds: 60 * 60 },
+    perIp: { limit: 15, windowSeconds: 60 * 60 },
+  },
 } as const;
 
 export function loginKeyIp(ip: string): string {
@@ -133,4 +142,16 @@ export function payUtrKeyOrder(orderId: string): string {
 
 export function payUtrKeyIp(ip: string): string {
   return `payutr:ip:${ip}`;
+}
+
+export function inboundIngestionKeyMerchant(merchantId: string): string {
+  return `inbound:merchant:${merchantId}`;
+}
+
+export function rotateForwardingKeyMerchant(merchantId: string): string {
+  return `forwardingrotate:merchant:${merchantId}`;
+}
+
+export function rotateForwardingKeyIp(ip: string): string {
+  return `forwardingrotate:ip:${ip}`;
 }

@@ -76,13 +76,25 @@ export function stringsMatch(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
+const INBOX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
 /**
- * `m_ab12cd34` — short, unguessable, URL/email safe.
- * 8 hex characters = 4.3 billion combinations; collision risk stays negligible
- * for this scale, and the unique index turns any collision into a clean retry.
+ * `m-<20 random lowercase [a-z0-9] chars>` — unguessable, DNS/email safe.
+ * Uses rejection sampling over `crypto.randomBytes` to avoid modulo bias.
  */
 export function generateInboxId(): string {
-  return `m_${randomBytes(4).toString("hex")}`;
+  const maxByte = 252; // Largest multiple of 36 < 256
+  let suffix = "";
+  while (suffix.length < 20) {
+    const buf = randomBytes(32);
+    for (let i = 0; i < buf.length && suffix.length < 20; i += 1) {
+      const byte = buf[i];
+      if (byte < maxByte) {
+        suffix += INBOX_ALPHABET[byte % INBOX_ALPHABET.length];
+      }
+    }
+  }
+  return `m-${suffix}`;
 }
 
 /** 32-byte hex secret for signing outbound webhooks. */
@@ -129,9 +141,22 @@ export function unsealOneTimeApiKey(sealed: string | null | undefined): string |
 
 /** Extracts the local part of an inbound recipient address. */
 export function parseInboxLocalPart(address: string): string | null {
-  const value = String(address ?? "").trim().toLowerCase();
-  const match = /^<?([^@<>\s]+)@[^@<>\s]+>?$/.exec(value);
-  return match ? match[1] : null;
+  const parts = parseInboxAddress(address);
+  return parts ? parts.localPart : null;
+}
+
+/** Extracts normalized `{ localPart, domain }` from an inbound recipient address. */
+export function parseInboxAddress(address: string): { localPart: string; domain: string } | null {
+  const raw = String(address ?? "").trim().toLowerCase();
+  const angleMatch = /<([^<>@\s]+)@([^<>@\s]+)>/.exec(raw);
+  if (angleMatch) {
+    return { localPart: angleMatch[1], domain: angleMatch[2] };
+  }
+  const plainMatch = /^([^<>@\s]+)@([^<>@\s]+)$/.exec(raw);
+  if (plainMatch) {
+    return { localPart: plainMatch[1], domain: plainMatch[2] };
+  }
+  return null;
 }
 
 /**

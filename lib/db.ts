@@ -87,4 +87,5 @@ export const COLLECTIONS = {
   auditLogs: "auditLogs",
   webhookDeliveries: "webhookDeliveries",
   rateLimits: "rateLimits",
+  inboundTokens: "inboundTokens",
 } as const;

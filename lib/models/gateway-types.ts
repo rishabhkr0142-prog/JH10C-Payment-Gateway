@@ -34,6 +34,20 @@ export interface UpiChangeDocument {
   reason?: "scheduled_activated" | "admin_approved" | "instant";
 }
 
+export interface ForwardingConfirmation {
+  code: string;
+  receivedAt: string;
+}
+
+export interface MerchantInboundStats {
+  lastReceivedAt: string | null;
+  accepted: number;
+  ignored: number;
+  rejected: number;
+  duplicates: number;
+  rateLimited: number;
+}
+
 export interface MerchantDocument {
   email: string;
   passwordHash: string;
@@ -67,6 +81,8 @@ export interface MerchantDocument {
   initialApiKeySealed?: string | null;
   forwardingVerified: boolean;
   forwardingConfirmUrl: string;
+  forwardingConfirmation?: ForwardingConfirmation | null;
+  inboundStats?: MerchantInboundStats;
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
@@ -94,6 +110,8 @@ export interface MerchantView {
   webhookUrl: string;
   forwardingVerified: boolean;
   forwardingConfirmUrl: string;
+  forwardingConfirmation?: ForwardingConfirmation | null;
+  inboundStats?: MerchantInboundStats;
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
@@ -124,7 +142,7 @@ export interface AdminMerchantView {
   updatedAt: string;
 }
 
-export const PAYMENT_STATUSES = ["unverified", "unclaimed", "claimed"] as const;
+export const PAYMENT_STATUSES = ["unverified", "unclaimed", "unmatched", "claimed"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export interface PaymentDocument {
@@ -132,16 +150,28 @@ export interface PaymentDocument {
   /** 12-digit UPI reference. Matching happens on this, never on txnId. */
   utr: string;
   amountPaise: number;
-  payerUpi: string;
-  txnId: string;
-  paidAt: string;
-  receivedAt: string;
-  dkimPass: boolean;
+  /** Authoritative payment timestamp from DKIM-signed Date header (UTC ISO-8601). */
+  paymentTimeUtc?: string;
+  /** FamPay transaction id, e.g. FMPIB7153921207. */
+  famTransactionId?: string;
+  /** SHA-256 hex digest of normalized Message-ID header. */
+  messageIdHash?: string;
+  /** SHA-256 hex digest of raw MIME message bytes. */
+  rawSha256?: string;
+  /** True when email Date header and IST body timestamp differ by > 3 minutes. */
+  timeMismatch?: boolean;
+  createdAt?: string;
+  /** Optional legacy Stage 1 fields retained for backward compatibility. */
+  payerUpi?: string;
+  txnId?: string;
+  paidAt?: string;
+  receivedAt?: string;
+  dkimPass?: boolean;
   /** Domain that produced the DKIM signature (e.g. `famapp.in`). */
-  dkimDomain: string;
+  dkimDomain?: string;
   status: PaymentStatus;
-  claimedByOrderId: string | null;
-  source: "email" | "test";
+  claimedByOrderId?: string | null;
+  source?: "email" | "test";
 }
 
 export const ORDER_STATUSES = ["pending", "paid", "expired"] as const;

@@ -22,7 +22,9 @@ import {
 } from "@/lib/rate-limit-policy";
 import type {
   AdminMerchantView,
+  ForwardingConfirmation,
   MerchantDocument,
+  MerchantInboundStats,
   MerchantStatus,
   MerchantView,
 } from "@/lib/models/gateway-types";
@@ -61,6 +63,33 @@ export function forwardingAddress(inboxId: string | null | undefined): string {
   return `${inboxId}@${inboundDomain()}`;
 }
 
+const CONFIRMATION_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function activeForwardingConfirmation(
+  confirmation: ForwardingConfirmation | null | undefined,
+  nowMs = Date.now(),
+): ForwardingConfirmation | null {
+  if (!confirmation?.code || !confirmation?.receivedAt) return null;
+  const receivedMs = new Date(confirmation.receivedAt).getTime();
+  if (!Number.isFinite(receivedMs) || nowMs - receivedMs > CONFIRMATION_TTL_MS) {
+    return null;
+  }
+  return confirmation;
+}
+
+export function normalizeInboundStats(
+  stats: MerchantInboundStats | undefined,
+): MerchantInboundStats {
+  return {
+    lastReceivedAt: stats?.lastReceivedAt ?? null,
+    accepted: stats?.accepted ?? 0,
+    ignored: stats?.ignored ?? 0,
+    rejected: stats?.rejected ?? 0,
+    duplicates: stats?.duplicates ?? 0,
+    rateLimited: stats?.rateLimited ?? 0,
+  };
+}
+
 export function resolveMerchantStatus(document: Pick<MerchantDocument, "status">): MerchantStatus {
   return document.status ?? "pending";
 }
@@ -96,6 +125,8 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
     webhookUrl: document.webhookUrl ?? "",
     forwardingVerified: Boolean(document.forwardingVerified),
     forwardingConfirmUrl: document.forwardingConfirmUrl ?? "",
+    forwardingConfirmation: activeForwardingConfirmation(document.forwardingConfirmation),
+    inboundStats: normalizeInboundStats(document.inboundStats),
     mode: document.mode,
     branding: {
       name: document.branding?.name || document.businessName || "Store",
@@ -1204,6 +1235,140 @@ export async function inboxIdExists(inboxId: string): Promise<boolean> {
   const collection = await merchantsCollection();
   const count = await collection.countDocuments({ inboxId }, { limit: 1 });
   return count > 0;
+}
+
+function isDuplicateInboxError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+/**
+ * Lazily provisions a random `m-<20>` inboxId for an approved merchant that does
+ * not have one yet (e.g. legacy approved accounts). Atomic so concurrent requests
+ * never overwrite each other.
+ */
+export async function ensureMerchantInboxId(
+  merchant: MerchantDocumentWithId,
+): Promise<MerchantDocumentWithId> {
+  if (resolveMerchantStatus(merchant) !== "approved" || merchant.inboxId) {
+    return merchant;
+  }
+
+  const collection = await merchantsCollection();
+  const now = new Date().toISOString();
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const inboxId = await allocateUniqueInboxId();
+    try {
+      const updated = await collection.findOneAndUpdate(
+        {
+          _id: merchant._id,
+          status: "approved",
+          $or: [{ inboxId: null }, { inboxId: "" }, { inboxId: { $exists: false } }],
+        },
+        { $set: { inboxId, updatedAt: now } },
+        { returnDocument: "after", includeResultMetadata: false },
+      );
+      if (updated) return updated as MerchantDocumentWithId;
+      return (await findMerchantById(merchant._id.toString())) ?? merchant;
+    } catch (error) {
+      if (!isDuplicateInboxError(error)) throw error;
+    }
+  }
+
+  throw new Error("Could not allocate a unique inbound address.");
+}
+
+/**
+ * Rotates an approved merchant's inbound forwarding address immediately,
+ * clearing any prior Gmail forwarding verification/confirmation code.
+ */
+export async function rotateMerchantInboxId(
+  merchantId: string,
+): Promise<{ inboxId: string; forwardingAddress: string }> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) throw new Error("Invalid merchant id.");
+
+  const collection = await merchantsCollection();
+  const now = new Date().toISOString();
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const inboxId = await allocateUniqueInboxId();
+    try {
+      const updated = await collection.findOneAndUpdate(
+        { _id: new ObjectId(merchantId), status: "approved" },
+        {
+          $set: {
+            inboxId,
+            forwardingVerified: false,
+            forwardingConfirmUrl: "",
+            forwardingConfirmation: null,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after", includeResultMetadata: false },
+      );
+      if (!updated) throw new Error("Approved merchant not found.");
+      return { inboxId, forwardingAddress: forwardingAddress(inboxId) };
+    } catch (error) {
+      if (!isDuplicateInboxError(error)) throw error;
+    }
+  }
+
+  throw new Error("Could not rotate inbound address cleanly.");
+}
+
+export async function recordMerchantInboundOutcome(
+  merchantId: string,
+  outcome: "accepted" | "ignored" | "rejected" | "duplicates" | "rateLimited",
+): Promise<void> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) return;
+
+  const collection = await merchantsCollection();
+  const now = new Date().toISOString();
+  const setFields: Record<string, unknown> = {
+    "inboundStats.lastReceivedAt": now,
+    updatedAt: now,
+  };
+  if (outcome === "accepted") {
+    setFields.forwardingVerified = true;
+  }
+
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId) },
+    {
+      $set: setFields,
+      $inc: { [`inboundStats.${outcome}`]: 1 },
+    },
+  );
+}
+
+export async function saveMerchantForwardingConfirmation(
+  merchantId: string,
+  code: string,
+): Promise<void> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) return;
+
+  const collection = await merchantsCollection();
+  const now = new Date().toISOString();
+
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId), status: "approved" },
+    {
+      $set: {
+        forwardingConfirmation: { code, receivedAt: now },
+        forwardingConfirmUrl: "",
+        "inboundStats.lastReceivedAt": now,
+        updatedAt: now,
+      },
+    },
+  );
 }
 
 export async function listMerchants(limit = 100): Promise<MerchantDocumentWithId[]> {

@@ -102,8 +102,21 @@ export const INDEX_SPECS: IndexSpec[] = [
   },
   {
     collection: "payments",
+    name: "payment_merchant_message_id_unique",
+    keys: { merchantId: 1, messageIdHash: 1 },
+    unique: true,
+    // Partial so legacy pre-Stage-3 rows without messageIdHash do not collide.
+    partialFilterExpression: { messageIdHash: { $type: "string" } },
+  },
+  {
+    collection: "payments",
     name: "payment_merchant_status_received",
     keys: { merchantId: 1, status: 1, receivedAt: -1 },
+  },
+  {
+    collection: "payments",
+    name: "payment_merchant_status_time",
+    keys: { merchantId: 1, status: 1, paymentTimeUtc: -1 },
   },
   {
     collection: "payments",
@@ -193,6 +206,20 @@ export const INDEX_SPECS: IndexSpec[] = [
     name: "ratelimit_ttl",
     keys: { expireAt: 1 },
     expireAfterSeconds: 0,
+  },
+
+  // -------------------------------------------------------------- inboundTokens
+  {
+    collection: "inboundTokens",
+    name: "inbound_token_unique",
+    keys: { tokenHash: 1 },
+    unique: true,
+  },
+  {
+    collection: "inboundTokens",
+    name: "inbound_token_ttl",
+    keys: { createdAt: 1 },
+    expireAfterSeconds: 600,
   },
 ];
 

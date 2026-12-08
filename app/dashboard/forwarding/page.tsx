@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
-import { forwardingAddress } from "@/lib/models/merchants";
+import {
+  activeForwardingConfirmation,
+  ensureMerchantInboxId,
+  forwardingAddress,
+  normalizeInboundStats,
+  resolveMerchantStatus,
+} from "@/lib/models/merchants";
 import { ForwardingPanel } from "@/components/merchant/forwarding-panel";
 import {
   DashboardPageHeader,
@@ -12,22 +18,29 @@ export const metadata: Metadata = {
 };
 
 export default async function DashboardForwardingPage() {
-  const { merchant } = await loadDashboardContext("/dashboard/forwarding");
+  const context = await loadDashboardContext("/dashboard/forwarding");
+  let merchant = context.merchant;
+
+  if (merchant && resolveMerchantStatus(merchant) === "approved" && !merchant.inboxId) {
+    merchant = await ensureMerchantInboxId(merchant);
+  }
 
   return (
     <div className="space-y-6">
       <DashboardPageHeader
         eyebrow="Inbound Rail"
         title="Email forwarding"
-        description="Forward FamPay UPI receipt emails to your store's dedicated inbox address."
-        stage="Stage 1 · Parser in Stage 3"
+        description="Forward FamApp UPI credit emails to your store's dedicated DKIM-verified inbox address."
+        stage="Stage 3"
       />
 
       {merchant ? (
         <ForwardingPanel
           forwardingAddress={forwardingAddress(merchant.inboxId)}
-          verified={merchant.forwardingVerified}
-          confirmUrl={merchant.forwardingConfirmUrl}
+          verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
+          confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
+          stats={normalizeInboundStats(merchant.inboundStats)}
+          canRotate={resolveMerchantStatus(merchant) === "approved"}
         />
       ) : (
         <MerchantAccountRequired feature="email forwarding" />
