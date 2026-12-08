@@ -71,3 +71,11 @@ export function rupeesToPaise(rupees: number): number {
 export function paiseToRupees(paise: number): number {
   return Math.round(paise) / PAISE_PER_RUPEE;
 }
+
+/** 14995 -> "149.95" using integer math only (for UPI `am` query parameter). */
+export function paiseToUpiAmount(paise: number): string {
+  const safe = Number.isFinite(paise) ? Math.max(0, Math.round(paise)) : 0;
+  const rupees = Math.floor(safe / PAISE_PER_RUPEE);
+  const decimals = safe % PAISE_PER_RUPEE;
+  return `${rupees}.${String(decimals).padStart(2, "0")}`;
+}

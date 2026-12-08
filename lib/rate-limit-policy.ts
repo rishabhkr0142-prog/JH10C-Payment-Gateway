@@ -21,9 +21,19 @@ export const RATE_LIMITS = {
     perOrder: { limit: 5, windowSeconds: 30 * 60 },
     perIp: { limit: 10, windowSeconds: 60 * 60 },
   },
-  /** Stage 2 uses this for order creation per merchant key. */
+  /** Stage 2 order creation per merchant key and per IP. */
   createOrder: {
-    perMerchant: { limit: 120, windowSeconds: 60 },
+    perMerchant: { limit: 60, windowSeconds: 60 },
+    perIp: { limit: 120, windowSeconds: 60 },
+  },
+  /** Stage 2 public checkout status polling per IP. */
+  payStatus: {
+    perIp: { limit: 60, windowSeconds: 60 },
+  },
+  /** Stage 2 public customer UTR submission per IP and per order. */
+  payUtr: {
+    perOrder: { limit: 10, windowSeconds: 60 * 60 },
+    perIp: { limit: 20, windowSeconds: 60 * 60 },
   },
   /** Discord OAuth2 callback protection per IP. */
   oauthCallback: {
@@ -103,4 +113,24 @@ export function adminPurgeKeyIp(ip: string): string {
 
 export function adminPurgeKeyAdmin(adminDiscordId: string): string {
   return `adminpurge:admin:${adminDiscordId}`;
+}
+
+export function createOrderKeyMerchant(merchantId: string): string {
+  return `ordercreate:merchant:${merchantId}`;
+}
+
+export function createOrderKeyIp(ip: string): string {
+  return `ordercreate:ip:${ip}`;
+}
+
+export function payStatusKeyIp(ip: string): string {
+  return `paystatus:ip:${ip}`;
+}
+
+export function payUtrKeyOrder(orderId: string): string {
+  return `payutr:order:${orderId}`;
+}
+
+export function payUtrKeyIp(ip: string): string {
+  return `payutr:ip:${ip}`;
 }

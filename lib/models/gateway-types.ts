@@ -152,6 +152,8 @@ export interface OrderDocument {
   externalOrderId: string;
   /** Immutable snapshot of the merchant UPI ID used when this order was created. */
   upiIdSnapshot?: string;
+  /** Snapshot of merchant display name captured at order creation. */
+  merchantNameSnapshot?: string;
   /** Exact amount the payer must send, including any unique-amount padding. */
   amountPaise: number;
   /** Merchant-requested amount before padding. */
@@ -163,6 +165,11 @@ export interface OrderDocument {
   createdAt: string;
   paidAt: string | null;
   utr: string | null;
+  submittedUtr?: string | null;
+  utrSubmittedAt?: string | null;
+  utrSubmissionsCount?: number;
+  returnUrl?: string | null;
+  customerNote?: string;
   paymentId: string | null;
   metadata: Record<string, string>;
   /** True when the order was flipped to paid via the dashboard test button. */

@@ -338,3 +338,148 @@ export function validateWebhookUrl(raw: unknown): Validated<string> {
 
   return { ok: true, value: url.toString() };
 }
+
+export interface CreateOrderInput {
+  amountPaise: number;
+  externalOrderId: string;
+  returnUrl: string | null;
+  customerNote: string;
+}
+
+const CREATE_ORDER_KEYS = new Set([
+  "amountPaise",
+  "externalOrderId",
+  "returnUrl",
+  "customerNote",
+]);
+const EXTERNAL_ORDER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const UTR_RE = /^\d{12}$/;
+
+function isPrivateOrBlockedHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (!lower) return true;
+  if (lower.startsWith("[")) return true; // Block all IPv6 literal hosts (::1, fe80::, fc00::, etc.)
+  if (/^\d+$/.test(lower) || /^0x[0-9a-f]+$/i.test(lower)) return true; // Integer / hex IPv4
+  if (lower.endsWith(".local") || lower.endsWith(".internal")) return true;
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (ipv4Match) {
+    const octets = ipv4Match.slice(1).map((n) => Number(n));
+    if (octets.some((n) => n < 0 || n > 255)) return true;
+    const [a, b] = octets;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+
+  return false;
+}
+
+export function validateSafeReturnUrl(raw: unknown): Validated<string | null> {
+  if (raw === undefined || raw === null || raw === "") {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: "returnUrl must be a string URL." };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > 500) {
+    return { ok: false, error: "returnUrl must be 500 characters or fewer." };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "returnUrl must be a valid URL." };
+  }
+
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return { ok: false, error: "returnUrl must use https:// (or http://localhost)." };
+  }
+  if (url.username || url.password) {
+    return { ok: false, error: "Remove credentials from returnUrl." };
+  }
+
+  const host = url.hostname.toLowerCase();
+  if (url.protocol === "http:" && host !== "localhost") {
+    return { ok: false, error: "http:// returnUrl is allowed only for localhost." };
+  }
+  if (host !== "localhost" && isPrivateOrBlockedHostname(host)) {
+    return { ok: false, error: "Private IP and internal hostnames are not allowed in returnUrl." };
+  }
+
+  return { ok: true, value: url.toString() };
+}
+
+export function validateCreateOrder(raw: unknown): Validated<CreateOrderInput> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+
+  for (const key of Object.keys(body)) {
+    if (!CREATE_ORDER_KEYS.has(key)) {
+      return { ok: false, error: `Unknown field: ${key}` };
+    }
+  }
+
+  const amount = body.amountPaise;
+  if (
+    typeof amount !== "number" ||
+    !Number.isInteger(amount) ||
+    amount < 100 ||
+    amount > 10_000_000
+  ) {
+    return {
+      ok: false,
+      error: "amountPaise must be an integer between 100 (Rs 1) and 10000000.",
+    };
+  }
+
+  if (typeof body.externalOrderId !== "string" || !EXTERNAL_ORDER_ID_RE.test(body.externalOrderId)) {
+    return {
+      ok: false,
+      error: "externalOrderId must be 1–64 characters matching [A-Za-z0-9_-].",
+    };
+  }
+
+  const returnUrlCheck = validateSafeReturnUrl(body.returnUrl);
+  if (!returnUrlCheck.ok) return returnUrlCheck;
+
+  let customerNote = "";
+  if (body.customerNote !== undefined && body.customerNote !== null) {
+    if (typeof body.customerNote !== "string") {
+      return { ok: false, error: "customerNote must be a string." };
+    }
+    customerNote = body.customerNote.replace(/[\r\n\0]/g, " ").trim();
+    if (customerNote.length > 100) {
+      return { ok: false, error: "customerNote must be 100 characters or fewer." };
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      amountPaise: amount,
+      externalOrderId: body.externalOrderId,
+      returnUrl: returnUrlCheck.value,
+      customerNote,
+    },
+  };
+}
+
+export function validateUtrInput(raw: unknown): Validated<{ utr: string }> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+  const utr = typeof body.utr === "string" ? body.utr.trim() : "";
+  if (!UTR_RE.test(utr)) {
+    return { ok: false, error: "Enter a valid 12-digit UTR number." };
+  }
+  return { ok: true, value: { utr } };
+}

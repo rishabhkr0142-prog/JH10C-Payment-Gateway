@@ -153,3 +153,51 @@ export async function expirePendingOrdersForMerchant(merchantId: string): Promis
   );
   return result.modifiedCount;
 }
+
+export type SubmitUtrResult =
+  | { ok: true; order: WithId<OrderDocument> }
+  | { ok: false; code: "NOT_PENDING" | "MAX_SUBMISSIONS" };
+
+/**
+ * Atomically records a customer-submitted 12-digit UTR while enforcing
+ * status === "pending" and at most 3 submissions per order.
+ */
+export async function recordCustomerSubmittedUtr(
+  orderId: string,
+  utr: string,
+): Promise<SubmitUtrResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(orderId)) return { ok: false, code: "NOT_PENDING" };
+
+  const collection = await ordersCollection();
+  const now = new Date().toISOString();
+
+  const updated = await collection.findOneAndUpdate(
+    {
+      _id: new ObjectId(orderId),
+      status: "pending",
+      $or: [
+        { utrSubmissionsCount: { $exists: false } },
+        { utrSubmissionsCount: { $lt: 3 } },
+      ],
+    },
+    {
+      $set: {
+        submittedUtr: utr,
+        utrSubmittedAt: now,
+      },
+      $inc: { utrSubmissionsCount: 1 },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (updated) {
+    return { ok: true, order: updated };
+  }
+
+  const latest = await findOrderById(orderId);
+  if (latest && latest.status === "pending" && (latest.utrSubmissionsCount ?? 0) >= 3) {
+    return { ok: false, code: "MAX_SUBMISSIONS" };
+  }
+  return { ok: false, code: "NOT_PENDING" };
+}

@@ -1,106 +1,89 @@
 import type { Metadata } from "next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { findOrderById } from "@/lib/models/orders";
-import { formatPaiseCompact } from "@/lib/money";
+import { notFound } from "next/navigation";
+import QRCode from "qrcode";
+import { PayCheckout } from "@/components/checkout/pay-checkout";
+import { findMerchantById } from "@/lib/models/merchants";
+import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
+import { paiseToUpiAmount } from "@/lib/money";
+import { validateSafeReturnUrl } from "@/lib/validation-gateway";
 
 /**
- * /pay/[orderId] — Stage 2 checkout view.
+ * /pay/[orderId] — Hosted UPI checkout page (Stage 2).
  *
- * When a persisted order document exists, payment rendering uses its immutable
- * `upiIdSnapshot` so subsequent merchant UPI changes never alter active orders.
+ * Uses `upiIdSnapshot` captured at order creation time, generates the UPI QR
+ * server-side with `qrcode`, and delegates live countdown, UTR submission, and
+ * visibility-aware 4s polling to `PayCheckout`.
  */
 
 export const metadata: Metadata = {
-  title: "Checkout",
+  title: "UPI Checkout",
   robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
 
-export default async function PayPage({ params }: { params: Promise<{ orderId: string }> }) {
+export default async function PayPage({
+  params,
+}: {
+  params: Promise<{ orderId: string }>;
+}) {
   const { orderId } = await params;
-  const readable = decodeURIComponent(orderId);
-  const existingOrder = await findOrderById(orderId).catch(() => null);
 
-  if (existingOrder) {
-    return (
-      <div className="mx-auto w-full max-w-2xl px-5 py-14 sm:px-6 sm:py-20">
-        <Badge tone="line">Checkout · {existingOrder.status}</Badge>
-
-        <h1 className="mt-4 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-          Pay {formatPaiseCompact(existingOrder.amountPaise)} via UPI
-        </h1>
-
-        <p className="mt-3 text-[14.5px] leading-relaxed text-fg-muted">
-          Order{" "}
-          <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[12.5px] text-fg">
-            {existingOrder.externalOrderId}
-          </span>{" "}
-          uses the UPI ID captured when this order was created.
-        </p>
-
-        <div className="card mt-8 divide-y divide-line">
-          <Row label="Order reference" value={existingOrder.externalOrderId} mono />
-          <Row label="Amount" value={formatPaiseCompact(existingOrder.amountPaise)} />
-          <Row
-            label="Payee UPI ID"
-            value={existingOrder.upiIdSnapshot || "Not snapshotted"}
-            mono
-          />
-          <Row label="Status" value={existingOrder.status} />
-        </div>
-
-        <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-          <Button href="/" variant="secondary" size="sm" className="w-full sm:w-auto">
-            Back to home
-          </Button>
-        </div>
-      </div>
-    );
+  const existing = await findOrderById(orderId);
+  if (!existing) {
+    notFound();
   }
 
+  const order = await expireOrderIfDue(existing);
+
+  const merchant = order.merchantNameSnapshot
+    ? null
+    : await findMerchantById(order.merchantId);
+
+  const businessName =
+    order.merchantNameSnapshot ||
+    merchant?.businessName ||
+    merchant?.branding?.name ||
+    "Merchant";
+
+  const upiId = order.upiIdSnapshot || merchant?.upiId || "";
+  const amountFormatted = paiseToUpiAmount(order.amountPaise);
+  const upiLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+    businessName,
+  )}&am=${amountFormatted}&cu=INR&tn=${encodeURIComponent(order.externalOrderId)}`;
+
+  const qrDataUrl =
+    order.status === "pending" && upiId
+      ? await QRCode.toDataURL(upiLink, {
+          width: 240,
+          margin: 2,
+          color: { dark: "#000000", light: "#ffffff" },
+          errorCorrectionLevel: "M",
+        })
+      : "";
+
+  const initialSecondsLeft =
+    order.status === "pending"
+      ? Math.max(0, Math.floor((new Date(order.expiresAt).getTime() - Date.now()) / 1000))
+      : 0;
+
+  const safeReturnUrlCheck = validateSafeReturnUrl(order.returnUrl);
+  const safeReturnUrl = safeReturnUrlCheck.ok ? safeReturnUrlCheck.value : null;
+
   return (
-    <div className="mx-auto w-full max-w-2xl px-5 py-14 sm:px-6 sm:py-20">
-      <Badge tone="line">Checkout · Stage 2</Badge>
-
-      <h1 className="mt-4 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-        Gateway checkout is not live yet.
-      </h1>
-
-      <p className="mt-3 text-[14.5px] leading-relaxed text-fg-muted">
-        You reached the checkout route for{" "}
-        <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[12.5px] text-fg">
-          {readable}
-        </span>
-        . Automated UPI QR rendering and FamPay receipt matching are scheduled for Stage 2–3.
-      </p>
-
-      <div className="card mt-8 divide-y divide-line">
-        <Row label="Order reference" value={readable} mono />
-        <Row label="Payment rail" value="UPI (FamPay email parser in testing)" />
-        <Row label="Status" value="Coming soon (Stage 2)" />
-      </div>
-
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-        <Button href="/docs" variant="primary" size="sm" className="w-full sm:w-auto">
-          Read API docs
-        </Button>
-        <Button href="/" variant="secondary" size="sm" className="w-full sm:w-auto">
-          Back to home
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <dt className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-fg-subtle">{label}</dt>
-      <dd className={mono ? "break-all font-mono text-[12.5px] text-fg" : "text-[13px] text-fg-muted"}>
-        {value}
-      </dd>
-    </div>
+    <PayCheckout
+      orderId={order._id.toString()}
+      externalOrderId={order.externalOrderId}
+      businessName={businessName}
+      amountPaise={order.amountPaise}
+      initialStatus={order.status}
+      expiresAt={order.expiresAt}
+      initialSecondsLeft={initialSecondsLeft}
+      upiLink={upiLink}
+      qrDataUrl={qrDataUrl}
+      initialHasUtr={Boolean(order.submittedUtr)}
+      customerNote={order.customerNote ?? ""}
+      returnUrl={safeReturnUrl}
+    />
   );
 }
