@@ -59,7 +59,7 @@ export const RATE_LIMITS = {
   },
   /** Stage 3 inbound email ingestion cap per merchant. */
   inboundIngestion: {
-    perMerchant: { limit: 60, windowSeconds: 60 * 60 },
+    perMerchant: { limit: 600, windowSeconds: 60 * 60 },
   },
   /** Forwarding address rotation cap per merchant and IP. */
   rotateForwarding: {

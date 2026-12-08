@@ -158,22 +158,29 @@ export async function POST(request: Request) {
 
     const merchantId = merchantIdString(merchant);
 
-    const limitResult = await rateLimit(
-      inboundIngestionKeyMerchant(merchantId),
-      RATE_LIMITS.inboundIngestion.perMerchant.limit,
-      RATE_LIMITS.inboundIngestion.perMerchant.windowSeconds,
-    );
-    if (!limitResult.allowed) {
+    const { limit, windowSeconds } = RATE_LIMITS.inboundIngestion.perMerchant;
+    const rateKey = inboundIngestionKeyMerchant(merchantId);
+    const [softLimit, hardLimit] = await Promise.all([
+      rateLimit(rateKey, limit, windowSeconds),
+      rateLimit(`${rateKey}:hard`, limit * 5, windowSeconds),
+    ]);
+
+    if (!softLimit.allowed) {
       await recordMerchantInboundOutcome(merchantId, "rateLimited");
+      const hardDropped = !hardLimit.allowed;
       await writeAudit({
         actor: "inbound:mailgun",
-        action: "payment.inbound_rate_limited",
+        action: "inbound.rate_limit_exceeded",
         merchantId,
-        details: { outcome: "rate_limited" },
+        details: { outcome: hardDropped ? "dropped" : "continued" },
         ip,
       });
-      console.warn(`[inbound/mime] merchant=${merchantId} outcome=rate_limited`);
-      return NextResponse.json({ ok: true, outcome: "rate_limited" }, { headers: NO_STORE_HEADERS });
+      console.warn(
+        `[inbound/mime] merchant=${merchantId} action=inbound.rate_limit_exceeded hardDropped=${hardDropped}`,
+      );
+      if (hardDropped) {
+        return NextResponse.json({ ok: true, outcome: "rate_limited" }, { headers: NO_STORE_HEADERS });
+      }
     }
 
     const dkimResult = await verifyInboundDkim(bodyMime);
