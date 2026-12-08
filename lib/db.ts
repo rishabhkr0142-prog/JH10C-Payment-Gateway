@@ -80,6 +80,7 @@ export const COLLECTIONS = {
   reviews: "reviews",
   // --- payment gateway (multi-merchant) --------------------------------------
   merchants: "merchants",
+  upiChanges: "upiChanges",
   payments: "payments",
   /** `orders` is shared: the landing page stats strip counts real paid orders. */
   orders: "orders",

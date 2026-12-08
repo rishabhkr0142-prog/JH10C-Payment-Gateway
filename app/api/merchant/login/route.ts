@@ -8,7 +8,11 @@ import {
   createMerchantToken,
 } from "@/lib/auth/merchant-session";
 import { writeAudit } from "@/lib/models/audit";
-import { findMerchantByEmail, merchantIdString } from "@/lib/models/merchants";
+import {
+  findMerchantByEmail,
+  merchantIdString,
+  resolveMerchantStatus,
+} from "@/lib/models/merchants";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import { RATE_LIMITS, loginKeyEmail, loginKeyIp } from "@/lib/rate-limit-policy";
 import { validateLogin } from "@/lib/validation-gateway";
@@ -71,12 +75,21 @@ export async function POST(request: Request) {
 
     const passwordOk = await bcrypt.compare(password, merchant?.passwordHash ?? DUMMY_HASH);
 
-    if (!merchant || !passwordOk) {
+    if (!merchant || !passwordOk || resolveMerchantStatus(merchant) === "deleted") {
       await writeAudit({
         actor: email,
-        action: "merchant.login.failed",
+        action:
+          merchant && resolveMerchantStatus(merchant) === "deleted"
+            ? "merchant.login.blocked_deleted"
+            : "merchant.login.failed",
         merchantId: merchant ? merchantIdString(merchant) : null,
-        details: { reason: merchant ? "bad_password" : "unknown_email" },
+        details: {
+          reason: !merchant
+            ? "unknown_email"
+            : resolveMerchantStatus(merchant) === "deleted"
+              ? "deleted_account"
+              : "bad_password",
+        },
         ip,
       });
       return NextResponse.json({ error: INVALID }, { status: 401 });
@@ -94,7 +107,11 @@ export async function POST(request: Request) {
 
     response.cookies.set({
       name: MERCHANT_COOKIE_NAME,
-      value: await createMerchantToken(merchantIdString(merchant), merchant.email),
+      value: await createMerchantToken(
+        merchantIdString(merchant),
+        merchant.email,
+        merchant.sessionVersion ?? 1,
+      ),
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",

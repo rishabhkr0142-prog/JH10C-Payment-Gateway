@@ -14,6 +14,8 @@ export interface MerchantSession {
   /** Mongo `_id` of the merchant, as a string. */
   merchantId: string;
   email: string;
+  /** Session version matched against `merchants.sessionVersion` on DB reads. */
+  sv?: number;
   /** Session expiry, epoch milliseconds. */
   expiresAt: number;
 }
@@ -65,10 +67,15 @@ async function sign(payload: string): Promise<string> {
 }
 
 /** Builds the cookie value after a successful merchant sign-in. */
-export async function createMerchantToken(merchantId: string, email: string): Promise<string> {
+export async function createMerchantToken(
+  merchantId: string,
+  email: string,
+  sessionVersion = 1,
+): Promise<string> {
   const session: MerchantSession = {
     merchantId,
     email: email.trim().toLowerCase(),
+    sv: sessionVersion,
     expiresAt: Date.now() + MERCHANT_SESSION_TTL_SECONDS * 1000,
   };
   const payload = toBase64Url(encoder.encode(JSON.stringify(session)));

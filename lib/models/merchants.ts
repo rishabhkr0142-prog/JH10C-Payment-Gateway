@@ -9,6 +9,9 @@ import {
   sealOneTimeApiKey,
   unsealOneTimeApiKey,
 } from "@/lib/auth/gateway-crypto";
+import { writeAudit } from "@/lib/models/audit";
+import { recordUpiChange } from "@/lib/models/upi-changes";
+import { expirePendingOrdersForMerchant } from "@/lib/models/orders";
 import type {
   AdminMerchantView,
   MerchantDocument,
@@ -54,6 +57,14 @@ export function resolveMerchantStatus(document: Pick<MerchantDocument, "status">
   return document.status ?? "pending";
 }
 
+export function isSessionVersionValid(
+  document: Pick<MerchantDocument, "status" | "sessionVersion">,
+  sessionVersionFromCookie: number | undefined,
+): boolean {
+  if (resolveMerchantStatus(document) === "deleted") return false;
+  return (sessionVersionFromCookie ?? 1) === (document.sessionVersion ?? 1);
+}
+
 /** Strips secrets. The ONLY function allowed to produce a `MerchantView`. */
 export function toMerchantView(document: WithId<MerchantDocument>): MerchantView {
   return {
@@ -67,6 +78,10 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
     requestedAt: document.requestedAt ?? document.createdAt,
     reviewedAt: document.reviewedAt ?? null,
     reviewNote: document.reviewNote ?? "",
+    passwordChangedAt: document.passwordChangedAt ?? null,
+    pendingUpiChange: document.pendingUpiChange ?? null,
+    deletedAt: document.deletedAt ?? null,
+    deleteNote: document.deleteNote ?? "",
     inboxId: document.inboxId ?? null,
     forwardingAddress: forwardingAddress(document.inboxId),
     apiKeyPrefix: document.apiKeyPrefix ?? "",
@@ -98,6 +113,10 @@ export function toAdminMerchantView(document: WithId<MerchantDocument>): AdminMe
     reviewedAt: document.reviewedAt ?? null,
     reviewedBy: document.reviewedBy ?? null,
     reviewNote: document.reviewNote ?? "",
+    pendingUpiChange: document.pendingUpiChange ?? null,
+    deletedAt: document.deletedAt ?? null,
+    deletedBy: document.deletedBy ?? null,
+    deleteNote: document.deleteNote ?? "",
     mode: document.mode,
     apiKeyPrefix: document.apiKeyPrefix ?? "",
     inboxId: document.inboxId ?? null,
@@ -171,6 +190,9 @@ export async function insertPendingMerchant(
     email: input.email,
     passwordHash: input.passwordHash,
     upiId: input.upiId,
+    sessionVersion: 1,
+    passwordChangedAt: null,
+    pendingUpiChange: null,
     discordId: input.discordId,
     discordUsername: input.discordUsername,
     businessName: input.businessName,
@@ -471,6 +493,7 @@ export interface MerchantStatusCounts {
   approved: number;
   rejected: number;
   suspended: number;
+  deleted: number;
 }
 
 export interface AdminMerchantsQueryResult {
@@ -500,6 +523,9 @@ export async function queryAdminMerchants(options: {
   const filter: Filter<MerchantDocument> = {};
   if (options.status && options.status !== "all") {
     filter.status = options.status;
+  } else {
+    // Active view removes soft-deleted records; the Deleted tab shows them explicitly.
+    filter.status = { $ne: "deleted" };
   }
 
   const trimmedSearch = (options.search ?? "").trim();
@@ -529,9 +555,14 @@ export async function queryAdminMerchants(options: {
     approved: 0,
     rejected: 0,
     suspended: 0,
+    deleted: 0,
   };
 
   for (const bucket of rawCounts) {
+    if (bucket._id === "deleted") {
+      counts.deleted += bucket.count;
+      continue;
+    }
     counts.all += bucket.count;
     if (bucket._id === "pending") counts.pending += bucket.count;
     else if (bucket._id === "approved") counts.approved += bucket.count;
@@ -557,6 +588,310 @@ export async function queryAdminMerchants(options: {
     totalPages,
     counts,
   };
+}
+
+/**
+ * Lazily activates a scheduled UPI change once its cooling period expires.
+ * Uses an atomic guard so concurrent reads never double-write `upiChanges`.
+ */
+export async function syncMerchantPendingUpi(
+  merchant: MerchantDocumentWithId,
+): Promise<MerchantDocumentWithId> {
+  if (resolveMerchantStatus(merchant) !== "approved" || !merchant.pendingUpiChange) {
+    return merchant;
+  }
+
+  const effectiveMs = new Date(merchant.pendingUpiChange.effectiveAt).getTime();
+  if (!Number.isFinite(effectiveMs) || effectiveMs > Date.now()) {
+    return merchant;
+  }
+
+  const now = new Date().toISOString();
+  const pending = merchant.pendingUpiChange;
+  const collection = await merchantsCollection();
+  const before = await collection.findOneAndUpdate(
+    {
+      _id: merchant._id,
+      status: "approved",
+      "pendingUpiChange.effectiveAt": pending.effectiveAt,
+      "pendingUpiChange.newUpi": pending.newUpi,
+    },
+    {
+      $set: {
+        upiId: pending.newUpi,
+        pendingUpiChange: null,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "before", includeResultMetadata: false },
+  );
+
+  if (!before) {
+    return (await findMerchantById(merchant._id.toString())) ?? merchant;
+  }
+
+  const merchantId = merchant._id.toString();
+  await recordUpiChange({
+    merchantId,
+    oldUpi: before.upiId,
+    newUpi: pending.newUpi,
+    changedAt: now,
+    ip: pending.requestedIp || "scheduled",
+    reason: "scheduled_activated",
+  });
+
+  await writeAudit({
+    actor: before.discordId ?? before.email,
+    action: "merchant.upi.activated",
+    merchantId,
+    details: { oldUpi: before.upiId, newUpi: pending.newUpi, scheduledAt: pending.effectiveAt },
+    ip: pending.requestedIp || "scheduled",
+  });
+
+  return { ...before, upiId: pending.newUpi, pendingUpiChange: null, updatedAt: now };
+}
+
+/** Updates merchant password hash and bumps `sessionVersion` to revoke older cookies. */
+export async function updateMerchantPasswordHash(
+  merchantId: string,
+  newPasswordHash: string,
+): Promise<{ sessionVersion: number }> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) throw new Error("Invalid merchant id.");
+
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: new ObjectId(merchantId), status: "approved" },
+    {
+      $set: {
+        passwordHash: newPasswordHash,
+        passwordChangedAt: now,
+        updatedAt: now,
+      },
+      $inc: { sessionVersion: 1 },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (!updated) throw new Error("Approved merchant not found.");
+  return { sessionVersion: updated.sessionVersion ?? 1 };
+}
+
+export async function requestMerchantUpiChange(options: {
+  merchant: MerchantDocumentWithId;
+  newUpi: string;
+  ip: string;
+  cooldownHours: number;
+}): Promise<{
+  appliedImmediately: boolean;
+  upiId: string;
+  pendingUpiChange: MerchantDocument["pendingUpiChange"];
+}> {
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
+  const collection = await merchantsCollection();
+  const merchantId = options.merchant._id.toString();
+
+  if (options.cooldownHours <= 0) {
+    await collection.updateOne(
+      { _id: options.merchant._id, status: "approved" },
+      { $set: { upiId: options.newUpi, pendingUpiChange: null, updatedAt: now } },
+    );
+
+    await recordUpiChange({
+      merchantId,
+      oldUpi: options.merchant.upiId,
+      newUpi: options.newUpi,
+      changedAt: now,
+      ip: options.ip,
+      reason: "instant",
+    });
+
+    return { appliedImmediately: true, upiId: options.newUpi, pendingUpiChange: null };
+  }
+
+  const effectiveAt = new Date(
+    nowDate.getTime() + options.cooldownHours * 60 * 60 * 1000,
+  ).toISOString();
+
+  const pending = {
+    newUpi: options.newUpi,
+    requestedAt: now,
+    effectiveAt,
+    requestedIp: options.ip,
+  };
+
+  await collection.updateOne(
+    { _id: options.merchant._id, status: "approved" },
+    { $set: { pendingUpiChange: pending, updatedAt: now } },
+  );
+
+  return {
+    appliedImmediately: false,
+    upiId: options.merchant.upiId,
+    pendingUpiChange: pending,
+  };
+}
+
+export async function approvePendingUpiChange(
+  merchantId: string,
+  options: { adminDiscordId: string; note?: string; ip?: string },
+): Promise<MerchantModerationResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const previousStatus = resolveMerchantStatus(current);
+  if (previousStatus !== "approved" || !current.pendingUpiChange) {
+    return {
+      ok: false,
+      code: "INVALID_TRANSITION",
+      message: "No pending UPI change exists for this merchant.",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const pending = current.pendingUpiChange;
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: current._id, status: "approved", "pendingUpiChange.newUpi": pending.newUpi },
+    {
+      $set: {
+        upiId: pending.newUpi,
+        pendingUpiChange: null,
+        reviewedAt: now,
+        reviewedBy: options.adminDiscordId,
+        reviewNote: (options.note ?? "").trim() || current.reviewNote,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (!updated) {
+    return {
+      ok: false,
+      code: "INVALID_TRANSITION",
+      message: "Pending UPI change was already updated.",
+    };
+  }
+
+  await recordUpiChange({
+    merchantId,
+    oldUpi: current.upiId,
+    newUpi: pending.newUpi,
+    changedAt: now,
+    ip: options.ip || pending.requestedIp || "admin",
+    reason: "admin_approved",
+  });
+
+  return { ok: true, merchant: toAdminMerchantView(updated), previousStatus };
+}
+
+export async function cancelPendingUpiChange(
+  merchantId: string,
+  options: { note?: string } = {},
+): Promise<MerchantModerationResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const previousStatus = resolveMerchantStatus(current);
+  if (!current.pendingUpiChange) {
+    return {
+      ok: false,
+      code: "INVALID_TRANSITION",
+      message: "No pending UPI change to cancel.",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: current._id },
+    {
+      $set: {
+        pendingUpiChange: null,
+        reviewNote: (options.note ?? "").trim() || current.reviewNote,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (!updated) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  return { ok: true, merchant: toAdminMerchantView(updated), previousStatus };
+}
+
+/**
+ * Soft-deletes a merchant account while keeping orders, payments, and audit logs
+ * intact. Revokes API keys, webhook secrets, active sessions, and pending order locks.
+ */
+export async function softDeleteMerchantAccount(
+  merchantId: string,
+  options: { adminDiscordId: string; note?: string },
+): Promise<
+  | { ok: true; merchant: AdminMerchantView; expiredOrders: number }
+  | { ok: false; code: "NOT_FOUND" | "ALREADY_DELETED"; message: string }
+> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  if (resolveMerchantStatus(current) === "deleted") {
+    return { ok: false, code: "ALREADY_DELETED", message: "Merchant is already deleted." };
+  }
+
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: current._id, status: { $ne: "deleted" } },
+    {
+      $set: {
+        status: "deleted",
+        deletedAt: now,
+        deletedBy: options.adminDiscordId,
+        deleteNote: (options.note ?? "").trim(),
+        apiKeyHash: null,
+        apiKeyPrefix: "",
+        webhookSecret: "",
+        initialApiKeySealed: null,
+        pendingUpiChange: null,
+        updatedAt: now,
+      },
+      $inc: { sessionVersion: 1 },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (!updated) {
+    return { ok: false, code: "ALREADY_DELETED", message: "Merchant is already deleted." };
+  }
+
+  const expiredOrders = await expirePendingOrdersForMerchant(merchantId);
+  return { ok: true, merchant: toAdminMerchantView(updated), expiredOrders };
 }
 
 /** Replaces the API key hash/prefix and returns nothing secret. */

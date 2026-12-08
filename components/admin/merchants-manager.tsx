@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -226,11 +227,12 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
   }
 
   const tabs: Array<{ key: FilterStatus; label: string; count: number }> = [
-    { key: "all", label: "All", count: data.counts.all },
+    { key: "all", label: "Active", count: data.counts.all },
     { key: "pending", label: "Pending", count: data.counts.pending },
     { key: "approved", label: "Approved", count: data.counts.approved },
     { key: "rejected", label: "Rejected", count: data.counts.rejected },
     { key: "suspended", label: "Suspended", count: data.counts.suspended },
+    { key: "deleted", label: "Deleted", count: data.counts.deleted },
   ];
 
   return (
@@ -328,7 +330,12 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                     </td>
                     <td className="px-4 py-3 align-top font-mono text-fg">{merchant.upiId}</td>
                     <td className="px-4 py-3 align-top">
-                      <Badge tone={statusBadgeTone(merchant.status)}>{merchant.status}</Badge>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge tone={statusBadgeTone(merchant.status)}>{merchant.status}</Badge>
+                        {merchant.pendingUpiChange ? (
+                          <Badge tone="line">UPI change</Badge>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3 align-top text-fg-muted">
                       {formatStamp(merchant.requestedAt)}
@@ -519,6 +526,50 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                 </p>
               </div>
 
+              {drawerMerchant.pendingUpiChange ? (
+                <div className="space-y-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg">
+                      Pending UPI ID change
+                    </p>
+                    <Badge tone="solid">Cooldown</Badge>
+                  </div>
+                  <div className="space-y-1 text-[12px]">
+                    <p className="text-fg-muted">
+                      Current: <code className="font-mono text-fg">{drawerMerchant.upiId}</code>
+                    </p>
+                    <p className="text-fg-muted">
+                      Requested:{" "}
+                      <code className="font-mono text-fg">
+                        {drawerMerchant.pendingUpiChange.newUpi}
+                      </code>
+                    </p>
+                    <p className="text-fg-muted">
+                      Active from:{" "}
+                      <span className="text-fg">
+                        {formatStamp(drawerMerchant.pendingUpiChange.effectiveAt)}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => startAction(drawerMerchant, "approve_upi")}
+                    >
+                      Approve UPI now
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => startAction(drawerMerchant, "cancel_upi")}
+                    >
+                      Cancel UPI change
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
               {drawerMerchant.reviewNote ? (
                 <div className="space-y-1.5">
                   <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-fg-subtle">
@@ -530,9 +581,36 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap gap-2">
-                <MerchantActionButtons merchant={drawerMerchant} onAction={startAction} />
-              </div>
+              {drawerMerchant.status === "deleted" ? (
+                <div className="space-y-1.5 rounded-xl border border-line-strong bg-surface-hover p-3.5 text-[12.5px]">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+                    Soft deleted
+                  </p>
+                  <p className="text-fg">
+                    Deleted on {formatStamp(drawerMerchant.deletedAt)}
+                    {drawerMerchant.deletedBy ? ` by ${drawerMerchant.deletedBy}` : ""}
+                  </p>
+                  {drawerMerchant.deleteNote ? (
+                    <p className="text-fg-muted">Reason: {drawerMerchant.deleteNote}</p>
+                  ) : null}
+                  <p className="text-[11.5px] text-fg-subtle">
+                    Admin-only note: this email stays reserved on the unique index to preserve
+                    order/audit history until manually removed.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <MerchantActionButtons merchant={drawerMerchant} onAction={startAction} />
+                  </div>
+                  <Link
+                    href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/delete`}
+                    className="ds-btn inline-flex min-h-9 items-center border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-hover"
+                  >
+                    Delete merchant
+                  </Link>
+                </div>
+              )}
 
               <div className="space-y-2 border-t border-line pt-4">
                 <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-fg-subtle">
@@ -694,6 +772,9 @@ function MerchantActionButtons({
         Suspend
       </Button>
     );
+  }
+  if (merchant.status === "deleted") {
+    return null;
   }
   return (
     <Button variant="primary" size="sm" onClick={() => onAction(merchant, "reactivate")}>

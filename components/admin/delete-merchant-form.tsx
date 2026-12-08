@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { AdminCard, Field, inputClass, textareaClass } from "@/components/admin/form-controls";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+export interface DeleteMerchantSummary {
+  id: string;
+  email: string;
+  discordUsername: string;
+  discordId: string | null;
+  upiId: string;
+  businessName: string;
+  status: string;
+  paidOrders: number;
+  pendingOrders: number;
+  unmatchedPayments: number;
+}
+
+const CONFIRMATION_LABELS = [
+  "I understand the merchant's API key stops working immediately.",
+  "I understand the merchant can no longer log in.",
+  "I understand this action cannot be undone.",
+] as const;
+
+export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSummary }) {
+  const router = useRouter();
+  const [checks, setChecks] = useState<[boolean, boolean, boolean]>([false, false, false]);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const allChecked = checks[0] && checks[1] && checks[2];
+  const emailMatches =
+    confirmEmail.trim().toLowerCase() === merchant.email.trim().toLowerCase();
+  const canSubmit = allChecked && emailMatches && !submitting;
+
+  function toggleCheck(index: 0 | 1 | 2) {
+    setChecks((prev) => {
+      const next: [boolean, boolean, boolean] = [...prev];
+      next[index] = !next[index];
+      return next;
+    });
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/merchants/${encodeURIComponent(merchant.id)}/delete`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            confirmEmail: confirmEmail.trim(),
+            confirmations: checks,
+            note: note.trim(),
+          }),
+        },
+      );
+
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setError(data.error ?? "Could not delete merchant.");
+        return;
+      }
+
+      router.replace("/admin/merchants");
+      router.refresh();
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <AdminCard
+        title="Merchant summary"
+        description="Soft delete revokes credentials and expires pending orders, while preserving paid orders, payments, and audit logs."
+        actions={<Badge tone="line">{merchant.status}</Badge>}
+      >
+        <dl className="divide-y divide-line rounded-xl border border-line bg-surface text-[13px]">
+          <SummaryRow label="Email" value={merchant.email} />
+          <SummaryRow
+            label="Discord"
+            value={
+              merchant.discordUsername
+                ? `@${merchant.discordUsername} (${merchant.discordId ?? "—"})`
+                : merchant.discordId || "Legacy account"
+            }
+            mono
+          />
+          <SummaryRow label="UPI ID" value={merchant.upiId} mono />
+          <SummaryRow label="Paid orders" value={String(merchant.paidOrders)} />
+          <SummaryRow label="Pending orders" value={String(merchant.pendingOrders)} />
+          <SummaryRow label="Unmatched payments" value={String(merchant.unmatchedPayments)} />
+        </dl>
+
+        <p className="mt-4 rounded-xl border border-line-strong bg-surface-hover px-3.5 py-2.5 text-[12px] leading-relaxed text-fg-muted">
+          <strong className="font-medium text-fg">Admin note:</strong> Keeping historical records
+          means the unique index stays active on this email. This merchant email cannot sign up again
+          unless an administrator explicitly removes the old database document later.
+        </p>
+      </AdminCard>
+
+      <AdminCard
+        title="Confirm soft delete"
+        description="Complete every check below and type the exact merchant email to proceed."
+      >
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <fieldset className="space-y-2.5">
+            <legend className="sr-only">Deletion acknowledgements</legend>
+            {CONFIRMATION_LABELS.map((label, index) => {
+              const i = index as 0 | 1 | 2;
+              return (
+                <label
+                  key={label}
+                  className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[13px] text-fg transition-colors hover:border-line-strong"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checks[i]}
+                    onChange={() => toggleCheck(i)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ds-accent)]"
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+
+          <Field
+            label={`Type "${merchant.email}" to confirm`}
+            htmlFor="delete-confirm-email"
+          >
+            <input
+              id="delete-confirm-email"
+              type="email"
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={confirmEmail}
+              onChange={(event) => setConfirmEmail(event.target.value)}
+              placeholder={merchant.email}
+              className={inputClass}
+            />
+          </Field>
+
+          <Field label="Deletion reason / internal note (optional)" htmlFor="delete-note">
+            <textarea
+              id="delete-note"
+              rows={2}
+              maxLength={400}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="Optional reason recorded in auditLogs…"
+              className={textareaClass}
+            />
+          </Field>
+
+          {error ? (
+            <p role="alert" className="ds-input border border-line-strong bg-surface-hover px-3 py-2 text-[12px] text-fg">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <Link
+              href="/admin/merchants"
+              className="ds-btn inline-flex min-h-10 items-center border border-line-strong px-4 text-[13px] font-medium text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
+            >
+              Cancel
+            </Link>
+            <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
+              {submitting ? "Deleting merchant…" : "Delete merchant"}
+            </Button>
+          </div>
+        </form>
+      </AdminCard>
+    </div>
+  );
+}
+
+function SummaryRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">{label}</dt>
+      <dd className={mono ? "break-all font-mono text-fg" : "break-all font-medium text-fg"}>
+        {value}
+      </dd>
+    </div>
+  );
+}

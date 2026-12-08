@@ -15,8 +15,10 @@ import {
   findMerchantByApiKeyHash,
   findMerchantByDiscordId,
   findMerchantById,
+  isSessionVersionValid,
   merchantIdString,
   resolveMerchantStatus,
+  syncMerchantPendingUpi,
   type MerchantDocumentWithId,
 } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
@@ -94,7 +96,8 @@ export async function requireApiKey(request: Request): Promise<ApiKeyResult> {
       };
     }
 
-    return { ok: true, merchant };
+    const synced = await syncMerchantPendingUpi(merchant);
+    return { ok: true, merchant: synced };
   } catch (error) {
     console.error("[api-key] Lookup failed:", error);
     return {
@@ -141,19 +144,26 @@ export async function requireMerchantCookie(request: Request): Promise<CookieRes
 
   let merchant: MerchantDocumentWithId | null = null;
   if (merchantSession) {
-    merchant = await findMerchantById(merchantSession.merchantId);
+    const candidate = await findMerchantById(merchantSession.merchantId);
+    if (candidate && isSessionVersionValid(candidate, merchantSession.sv)) {
+      merchant = candidate;
+    }
   }
   if (!merchant && discordSession) {
-    merchant = await findMerchantByDiscordId(discordSession.discordId);
+    const byDiscord = await findMerchantByDiscordId(discordSession.discordId);
+    if (byDiscord && resolveMerchantStatus(byDiscord) !== "deleted") {
+      merchant = byDiscord;
+    }
   }
 
   if (!merchant) {
     return {
       ok: false,
-      response: NextResponse.json({ error: "Merchant account not found." }, { status: 404 }),
+      response: NextResponse.json({ error: "Merchant account unavailable." }, { status: 401 }),
     };
   }
 
+  merchant = await syncMerchantPendingUpi(merchant);
   return { ok: true, merchantId: merchantIdString(merchant), merchant };
 }
 

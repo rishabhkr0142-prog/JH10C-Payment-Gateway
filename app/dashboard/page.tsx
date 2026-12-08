@@ -6,9 +6,11 @@ import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import {
   findMerchantByDiscordId,
   findMerchantById,
+  isSessionVersionValid,
   merchantIdString,
   forwardingAddress,
   resolveMerchantStatus,
+  syncMerchantPendingUpi,
   toMerchantView,
 } from "@/lib/models/merchants";
 import { getAuthSession } from "@/lib/auth/guard";
@@ -47,9 +49,19 @@ export default async function DashboardPage() {
     getSiteSettings(),
   ]);
 
-  let merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  let merchant = null;
+  if (merchantSession) {
+    const candidate = await findMerchantById(merchantSession.merchantId);
+    if (candidate && isSessionVersionValid(candidate, merchantSession.sv)) {
+      merchant = candidate;
+    }
+  }
   if (!merchant && discordSession) {
     merchant = await findMerchantByDiscordId(discordSession.discordId);
+  }
+
+  if (merchant) {
+    merchant = await syncMerchantPendingUpi(merchant);
   }
 
   if (!merchant) {

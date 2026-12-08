@@ -7,14 +7,14 @@ import {
   verifyMerchantToken,
   type MerchantSession,
 } from "@/lib/auth/merchant-session";
-import { findMerchantById } from "@/lib/models/merchants";
+import { findMerchantById, isSessionVersionValid } from "@/lib/models/merchants";
 
 /**
  * Server-side merchant session access.
  *
  * Reads the cookie, verifies the HMAC, then re-loads the merchant from Mongo.
- * The DB read matters: it means a deleted or suspended merchant loses access
- * immediately, even though their cookie is still cryptographically valid.
+ * Also checks `sessionVersion` and `status !== "deleted"` so password changes
+ * and soft-deletions revoke existing sessions immediately.
  */
 
 export async function getMerchantSession(): Promise<MerchantSession | null> {
@@ -29,13 +29,12 @@ export async function requireMerchantSession(): Promise<MerchantSession> {
 }
 
 /**
- * Full server-component guard: session + live merchant document.
- * Returns null if the merchant row is gone (so callers can redirect cleanly).
+ * Full server-component guard: session + live merchant document + sessionVersion.
  */
 export async function requireMerchant() {
   const session = await requireMerchantSession();
   const merchant = await findMerchantById(session.merchantId);
-  if (!merchant) {
+  if (!merchant || !isSessionVersionValid(merchant, session.sv)) {
     redirect("/merchant-login");
   }
   return merchant;

@@ -127,3 +127,29 @@ export async function merchantTotals(merchantId: string): Promise<MerchantTotals
     todayRevenuePaise: todayPaid[0]?.total ?? 0,
   };
 }
+
+/**
+ * Inserts an order while storing an immutable snapshot of the merchant UPI ID
+ * active at creation time so subsequent merchant UPI edits never break orders.
+ */
+export async function insertOrderWithSnapshot(
+  input: Omit<OrderDocument, "upiIdSnapshot"> & { upiIdSnapshot: string },
+): Promise<WithId<OrderDocument>> {
+  const collection = await ordersCollection();
+  const document: OrderDocument = {
+    ...input,
+    upiIdSnapshot: input.upiIdSnapshot.trim().toLowerCase(),
+  };
+  const result = await collection.insertOne(document);
+  return { ...document, _id: result.insertedId };
+}
+
+/** Expires all pending orders for a soft-deleted merchant and releases amount locks. */
+export async function expirePendingOrdersForMerchant(merchantId: string): Promise<number> {
+  const collection = await ordersCollection();
+  const result = await collection.updateMany(
+    { merchantId, status: "pending" },
+    { $set: { status: "expired", amountLock: null } },
+  );
+  return result.modifiedCount;
+}

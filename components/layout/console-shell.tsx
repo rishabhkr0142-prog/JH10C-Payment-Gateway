@@ -8,6 +8,7 @@ import { ProfileMenu } from "@/components/layout/profile-menu";
 import { logoutViewer, type Viewer } from "@/lib/auth/client";
 import {
   CONSOLE_WEBSITE_ITEMS,
+  MERCHANT_SETTINGS_ITEMS,
   type ConsoleIconName,
   type ConsoleNavItem,
 } from "@/lib/console-nav";
@@ -123,6 +124,24 @@ export function ConsoleShell({
             ))}
           </ul>
         </div>
+
+        {groupLabel === "Merchant" ? (
+          <div className="border-t border-line pt-4">
+            <p className="px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
+              Settings
+            </p>
+            <ul className="mt-2 space-y-1">
+              {MERCHANT_SETTINGS_ITEMS.map((item) => (
+                <SidebarItemRow
+                  key={item.href ?? item.label}
+                  item={item}
+                  pathname={pathname}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="border-t border-line pt-4">
           <p className="px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">

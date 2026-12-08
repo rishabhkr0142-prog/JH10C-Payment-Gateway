@@ -13,7 +13,29 @@ export interface MerchantSignupInput {
   requestReason: string;
 }
 
-export type AdminMerchantAction = "approve" | "reject" | "suspend" | "reactivate";
+export type AdminMerchantAction =
+  | "approve"
+  | "reject"
+  | "suspend"
+  | "reactivate"
+  | "approve_upi"
+  | "cancel_upi";
+
+export interface ChangePasswordInput {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface ChangeUpiInput {
+  newUpiId: string;
+  currentPassword: string;
+}
+
+export interface DeleteMerchantInput {
+  confirmEmail: string;
+  confirmations: [true, true, true];
+  note: string;
+}
 
 export interface AdminMerchantActionInput {
   merchantId: string;
@@ -96,7 +118,91 @@ const VALID_ADMIN_MERCHANT_ACTIONS = new Set<AdminMerchantAction>([
   "reject",
   "suspend",
   "reactivate",
+  "approve_upi",
+  "cancel_upi",
 ]);
+
+export function validateChangePassword(raw: unknown): Validated<ChangePasswordInput> {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+
+  const currentPassword = String(body.currentPassword ?? "");
+  const newPassword = String(body.newPassword ?? "");
+  const confirmNewPassword = String(body.confirmNewPassword ?? "");
+
+  if (!currentPassword) {
+    return { ok: false, error: "Enter your current password." };
+  }
+  if (newPassword.length < 10) {
+    return { ok: false, error: "New password must be at least 10 characters." };
+  }
+  if (newPassword.length > 200) {
+    return { ok: false, error: "New password is too long." };
+  }
+  if (newPassword !== confirmNewPassword) {
+    return { ok: false, error: "New passwords do not match." };
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: "New password must be different from your current password." };
+  }
+
+  return { ok: true, value: { currentPassword, newPassword } };
+}
+
+export function validateChangeUpi(raw: unknown): Validated<ChangeUpiInput> {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+
+  const newUpiId = String(body.newUpiId ?? "").trim().toLowerCase();
+  const confirmNewUpiId = String(body.confirmNewUpiId ?? "").trim().toLowerCase();
+  const currentPassword = String(body.currentPassword ?? "");
+
+  if (!UPI_RE.test(newUpiId)) {
+    return { ok: false, error: "Enter a valid UPI ID, for example 9876543210@fam." };
+  }
+  if (newUpiId !== confirmNewUpiId) {
+    return { ok: false, error: "UPI IDs do not match." };
+  }
+  if (!currentPassword) {
+    return { ok: false, error: "Enter your current password." };
+  }
+
+  return { ok: true, value: { newUpiId, currentPassword } };
+}
+
+export function validateDeleteMerchant(raw: unknown): Validated<DeleteMerchantInput> {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+
+  const confirmEmail = normaliseEmail(body.confirmEmail);
+  const note = String(body.note ?? "").replace(/\r\n/g, "\n").trim();
+  const confirmations = body.confirmations;
+
+  if (
+    !Array.isArray(confirmations) ||
+    confirmations.length !== 3 ||
+    confirmations.some((v) => v !== true)
+  ) {
+    return { ok: false, error: "All three confirmation checkboxes are required." };
+  }
+  if (!confirmEmail) {
+    return { ok: false, error: "Type the merchant email address to confirm deletion." };
+  }
+  if (note.length > 400) {
+    return { ok: false, error: "Note must be 400 characters or fewer." };
+  }
+
+  return {
+    ok: true,
+    value: { confirmEmail, confirmations: [true, true, true], note },
+  };
+}
 
 export function validateAdminMerchantAction(
   raw: unknown,

@@ -51,6 +51,11 @@ export function MerchantStatusCard({
       title: "Your merchant account is suspended",
       body: "Access to the merchant dashboard, API key actions, and API order creation is disabled while this account is suspended.",
     },
+    deleted: {
+      badge: "Deleted",
+      title: "Your merchant account has been deleted",
+      body: "This merchant account is permanently deactivated and cannot log in or create orders. Contact support if you need help.",
+    },
     approved: {
       badge: "Approved",
       title: "Your merchant account is active",

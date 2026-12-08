@@ -5,6 +5,8 @@ import { listAuditLogs, writeAudit } from "@/lib/models/audit";
 import { MERCHANT_STATUSES, type MerchantStatus } from "@/lib/models/gateway-types";
 import {
   approveMerchantAccount,
+  approvePendingUpiChange,
+  cancelPendingUpiChange,
   findMerchantById,
   queryAdminMerchants,
   reactivateMerchantAccount,
@@ -113,11 +115,19 @@ export async function PATCH(request: Request) {
         adminDiscordId: guard.discordId,
         note,
       });
-    } else {
+    } else if (action === "reactivate") {
       result = await reactivateMerchantAccount(merchantId, {
         adminDiscordId: guard.discordId,
         note,
       });
+    } else if (action === "approve_upi") {
+      result = await approvePendingUpiChange(merchantId, {
+        adminDiscordId: guard.discordId,
+        note,
+        ip,
+      });
+    } else {
+      result = await cancelPendingUpiChange(merchantId, { note });
     }
 
     if (!result.ok) {

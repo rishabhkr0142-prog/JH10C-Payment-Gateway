@@ -36,11 +36,17 @@ export default async function DashboardSettingsPage() {
             <Row label="Webhook endpoint" value={merchant.webhookUrl || "Not configured"} mono />
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button href="/dashboard/webhook" variant="primary" size="sm" className="w-full sm:w-auto">
+          <div className="flex flex-wrap gap-2">
+            <Button href="/dashboard/settings/password" variant="primary" size="sm">
+              Change password
+            </Button>
+            <Button href="/dashboard/settings/upi" variant="secondary" size="sm">
+              Change UPI ID
+            </Button>
+            <Button href="/dashboard/webhook" variant="secondary" size="sm">
               Edit webhook URL
             </Button>
-            <Button href="/dashboard/api-key" variant="secondary" size="sm" className="w-full sm:w-auto">
+            <Button href="/dashboard/api-key" variant="secondary" size="sm">
               Manage API key
             </Button>
           </div>

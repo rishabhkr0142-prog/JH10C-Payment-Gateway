@@ -4,6 +4,8 @@ import { getAuthSession } from "@/lib/auth/guard";
 import {
   findMerchantByDiscordId,
   findMerchantById,
+  isSessionVersionValid,
+  syncMerchantPendingUpi,
   type MerchantDocumentWithId,
 } from "@/lib/models/merchants";
 import type { AuthSession } from "@/lib/auth/token";
@@ -14,9 +16,8 @@ export interface DashboardContext {
 }
 
 /**
- * Loads the merchant record (from `upg_merchant` cookie or linked Discord ID)
- * and Discord session for `/dashboard/*` routes. Middleware already guards
- * `/dashboard/*`, and this provides server defence-in-depth.
+ * Loads the merchant record (verifying `sessionVersion` on `upg_merchant` or
+ * linked Discord ID) and lazily activates expired UPI changes.
  */
 export async function loadDashboardContext(nextPath: string): Promise<DashboardContext> {
   const [merchantSession, discordSession] = await Promise.all([
@@ -24,13 +25,23 @@ export async function loadDashboardContext(nextPath: string): Promise<DashboardC
     getAuthSession(),
   ]);
 
-  let merchant = merchantSession ? await findMerchantById(merchantSession.merchantId) : null;
+  let merchant: MerchantDocumentWithId | null = null;
+  if (merchantSession) {
+    const candidate = await findMerchantById(merchantSession.merchantId);
+    if (candidate && isSessionVersionValid(candidate, merchantSession.sv)) {
+      merchant = candidate;
+    }
+  }
   if (!merchant && discordSession) {
     merchant = await findMerchantByDiscordId(discordSession.discordId);
   }
 
   if (!merchant && !discordSession) {
     redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+  }
+
+  if (merchant) {
+    merchant = await syncMerchantPendingUpi(merchant);
   }
 
   return { merchant, discordSession };

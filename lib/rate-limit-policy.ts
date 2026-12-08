@@ -34,6 +34,15 @@ export const RATE_LIMITS = {
     perIp: { limit: 5, windowSeconds: 60 * 60 },
     perMerchant: { limit: 5, windowSeconds: 60 * 60 },
   },
+  /** Password and UPI change limits. */
+  changePassword: {
+    perIp: { limit: 10, windowSeconds: 15 * 60 },
+    perMerchant: { limit: 5, windowSeconds: 15 * 60 },
+  },
+  changeUpi: {
+    perIp: { limit: 8, windowSeconds: 60 * 60 },
+    perMerchant: { limit: 5, windowSeconds: 60 * 60 },
+  },
 } as const;
 
 export function loginKeyIp(ip: string): string {
@@ -66,4 +75,20 @@ export function reviewKeyIp(ip: string): string {
 
 export function reviewKeyMerchant(merchantId: string): string {
   return `review:merchant:${merchantId}`;
+}
+
+export function passwordChangeKeyIp(ip: string): string {
+  return `pwchange:ip:${ip}`;
+}
+
+export function passwordChangeKeyMerchant(merchantId: string): string {
+  return `pwchange:merchant:${merchantId}`;
+}
+
+export function upiChangeKeyIp(ip: string): string {
+  return `upichange:ip:${ip}`;
+}
+
+export function upiChangeKeyMerchant(merchantId: string): string {
+  return `upichange:merchant:${merchantId}`;
 }

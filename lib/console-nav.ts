@@ -40,6 +40,11 @@ export const MERCHANT_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Settings", href: "/dashboard/settings", icon: "settings" },
 ] as const;
 
+export const MERCHANT_SETTINGS_ITEMS: readonly ConsoleNavItem[] = [
+  { label: "Password", href: "/dashboard/settings/password", icon: "key" },
+  { label: "UPI ID", href: "/dashboard/settings/upi", icon: "payments" },
+] as const;
+
 export const ADMIN_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Overview", href: "/admin", icon: "overview" },
   { label: "Merchants", href: "/admin/merchants", icon: "merchants" },

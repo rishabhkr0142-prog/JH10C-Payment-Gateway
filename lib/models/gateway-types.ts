@@ -9,13 +9,39 @@ export interface MerchantBranding {
   color: string;
 }
 
-export const MERCHANT_STATUSES = ["pending", "approved", "rejected", "suspended"] as const;
+export const MERCHANT_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "suspended",
+  "deleted",
+] as const;
 export type MerchantStatus = (typeof MERCHANT_STATUSES)[number];
+
+export interface PendingUpiChange {
+  newUpi: string;
+  requestedAt: string;
+  effectiveAt: string;
+  requestedIp: string;
+}
+
+export interface UpiChangeDocument {
+  merchantId: string;
+  oldUpi: string;
+  newUpi: string;
+  changedAt: string;
+  ip: string;
+  reason?: "scheduled_activated" | "admin_approved" | "instant";
+}
 
 export interface MerchantDocument {
   email: string;
   passwordHash: string;
   upiId: string;
+  /** Monotonic session counter; bumped on password change and soft delete. */
+  sessionVersion?: number;
+  passwordChangedAt?: string | null;
+  pendingUpiChange?: PendingUpiChange | null;
   /** Linked Discord user ID (nullable only for pre-migration legacy rows). */
   discordId: string | null;
   discordUsername: string;
@@ -26,6 +52,9 @@ export interface MerchantDocument {
   reviewedAt: string | null;
   reviewedBy: string | null;
   reviewNote: string;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
+  deleteNote?: string;
   /** Local part of the forwarding address, e.g. `m_ab12cd34` (assigned on approval). */
   inboxId: string | null;
   /** First 12 characters of the API key, safe to show in the dashboard (empty until approved). */
@@ -37,7 +66,6 @@ export interface MerchantDocument {
   /** AES-256-GCM sealed initial API key held only until claimed once on `/dashboard`. */
   initialApiKeySealed?: string | null;
   forwardingVerified: boolean;
-  /** Gmail forwarding confirmation link captured from the verification email. */
   forwardingConfirmUrl: string;
   mode: "test" | "live";
   branding: MerchantBranding;
@@ -45,7 +73,6 @@ export interface MerchantDocument {
   updatedAt: string;
 }
 
-/** Public shape sent to the merchant's own UI. Never contains secrets. */
 export interface MerchantView {
   id: string;
   email: string;
@@ -57,6 +84,10 @@ export interface MerchantView {
   requestedAt: string;
   reviewedAt: string | null;
   reviewNote: string;
+  passwordChangedAt: string | null;
+  pendingUpiChange: PendingUpiChange | null;
+  deletedAt: string | null;
+  deleteNote: string;
   inboxId: string | null;
   forwardingAddress: string;
   apiKeyPrefix: string;
@@ -68,7 +99,6 @@ export interface MerchantView {
   createdAt: string;
 }
 
-/** Admin list/detail projection. Strictly excludes passwordHash, apiKeyHash, webhookSecret, and sealed keys. */
 export interface AdminMerchantView {
   id: string;
   discordId: string | null;
@@ -82,6 +112,10 @@ export interface AdminMerchantView {
   reviewedAt: string | null;
   reviewedBy: string | null;
   reviewNote: string;
+  pendingUpiChange: PendingUpiChange | null;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  deleteNote: string;
   mode: "test" | "live";
   apiKeyPrefix: string;
   inboxId: string | null;
@@ -116,6 +150,8 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export interface OrderDocument {
   merchantId: string;
   externalOrderId: string;
+  /** Immutable snapshot of the merchant UPI ID used when this order was created. */
+  upiIdSnapshot?: string;
   /** Exact amount the payer must send, including any unique-amount padding. */
   amountPaise: number;
   /** Merchant-requested amount before padding. */

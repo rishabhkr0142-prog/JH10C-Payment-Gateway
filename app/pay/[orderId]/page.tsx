@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { findOrderById } from "@/lib/models/orders";
+import { formatPaiseCompact } from "@/lib/money";
 
 /**
- * /pay/[orderId] — Stage 2 placeholder.
+ * /pay/[orderId] — Stage 2 checkout view.
  *
- * The route shape and params contract remain reserved for the Stage 2 merchant
- * checkout flow (`POST /api/orders` -> QR + UPI ID + UTR verification).
+ * When a persisted order document exists, payment rendering uses its immutable
+ * `upiIdSnapshot` so subsequent merchant UPI changes never alter active orders.
  */
 
 export const metadata: Metadata = {
@@ -14,9 +16,49 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function PayPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   const readable = decodeURIComponent(orderId);
+  const existingOrder = await findOrderById(orderId).catch(() => null);
+
+  if (existingOrder) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-5 py-14 sm:px-6 sm:py-20">
+        <Badge tone="line">Checkout · {existingOrder.status}</Badge>
+
+        <h1 className="mt-4 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
+          Pay {formatPaiseCompact(existingOrder.amountPaise)} via UPI
+        </h1>
+
+        <p className="mt-3 text-[14.5px] leading-relaxed text-fg-muted">
+          Order{" "}
+          <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[12.5px] text-fg">
+            {existingOrder.externalOrderId}
+          </span>{" "}
+          uses the UPI ID captured when this order was created.
+        </p>
+
+        <div className="card mt-8 divide-y divide-line">
+          <Row label="Order reference" value={existingOrder.externalOrderId} mono />
+          <Row label="Amount" value={formatPaiseCompact(existingOrder.amountPaise)} />
+          <Row
+            label="Payee UPI ID"
+            value={existingOrder.upiIdSnapshot || "Not snapshotted"}
+            mono
+          />
+          <Row label="Status" value={existingOrder.status} />
+        </div>
+
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+          <Button href="/" variant="secondary" size="sm" className="w-full sm:w-auto">
+            Back to home
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-2xl px-5 py-14 sm:px-6 sm:py-20">
