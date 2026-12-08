@@ -22,7 +22,7 @@ export interface AuthSession {
 
 export const SESSION_COOKIE_NAME = "jh10c_session";
 export const OAUTH_STATE_COOKIE_NAME = "jh10c_oauth_state";
-export const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 export const OAUTH_STATE_TTL_SECONDS = 60 * 10; // 10 minutes
 
 const encoder = new TextEncoder();

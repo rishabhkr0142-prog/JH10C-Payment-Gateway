@@ -1,6 +1,67 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/token";
-import { MERCHANT_COOKIE_NAME, verifyMerchantToken } from "@/lib/auth/merchant-session";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  createSessionToken,
+  verifySessionToken,
+  type AuthSession,
+} from "@/lib/auth/token";
+import {
+  MERCHANT_COOKIE_NAME,
+  MERCHANT_SESSION_TTL_SECONDS,
+  createMerchantToken,
+  verifyMerchantToken,
+  type MerchantSession,
+} from "@/lib/auth/merchant-session";
+
+const DISCORD_HALF_TTL_MS = (SESSION_TTL_SECONDS * 1000) / 2;
+const MERCHANT_HALF_TTL_MS = (MERCHANT_SESSION_TTL_SECONDS * 1000) / 2;
+
+function cookieOptions(maxAge: number) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge,
+  };
+}
+
+async function maybeRenewDiscordCookie(
+  response: NextResponse,
+  session: AuthSession | null,
+): Promise<void> {
+  if (!session) return;
+  if (session.expiresAt - Date.now() >= DISCORD_HALF_TTL_MS) return;
+
+  response.cookies.set({
+    name: SESSION_COOKIE_NAME,
+    value: await createSessionToken({
+      discordId: session.discordId,
+      username: session.username,
+      avatar: session.avatar,
+    }),
+    ...cookieOptions(SESSION_TTL_SECONDS),
+  });
+}
+
+async function maybeRenewMerchantCookie(
+  response: NextResponse,
+  merchant: MerchantSession | null,
+): Promise<void> {
+  if (!merchant) return;
+  if (merchant.expiresAt - Date.now() >= MERCHANT_HALF_TTL_MS) return;
+
+  response.cookies.set({
+    name: MERCHANT_COOKIE_NAME,
+    value: await createMerchantToken(
+      merchant.merchantId,
+      merchant.email,
+      merchant.sv ?? 1,
+    ),
+    ...cookieOptions(MERCHANT_SESSION_TTL_SECONDS),
+  });
+}
 
 /**
  * Edge gates:
@@ -16,7 +77,9 @@ export async function middleware(request: NextRequest) {
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
     if (session && session.role === "admin") {
-      return NextResponse.next();
+      const response = NextResponse.next();
+      await maybeRenewDiscordCookie(response, session);
+      return response;
     }
 
     const loginUrl = request.nextUrl.clone();
@@ -37,7 +100,14 @@ export async function middleware(request: NextRequest) {
       verifyMerchantToken(request.cookies.get(MERCHANT_COOKIE_NAME)?.value),
       verifySessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value),
     ]);
-    if (merchant || session) return NextResponse.next();
+    if (merchant || session) {
+      const response = NextResponse.next();
+      await Promise.all([
+        maybeRenewDiscordCookie(response, session),
+        maybeRenewMerchantCookie(response, merchant),
+      ]);
+      return response;
+    }
 
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
