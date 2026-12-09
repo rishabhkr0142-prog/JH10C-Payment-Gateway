@@ -78,12 +78,16 @@ export async function POST(request: Request) {
     if (!merchant || !passwordOk || resolveMerchantStatus(merchant) === "deleted") {
       await writeAudit({
         actor: email,
+        role: "merchant",
         action:
           merchant && resolveMerchantStatus(merchant) === "deleted"
             ? "merchant.login.blocked_deleted"
-            : "merchant.login.failed",
+            : "login.failed",
+        targetType: "session",
         merchantId: merchant ? merchantIdString(merchant) : null,
+        outcome: "failure",
         details: {
+          provider: "password",
           reason: !merchant
             ? "unknown_email"
             : resolveMerchantStatus(merchant) === "deleted"
@@ -91,16 +95,21 @@ export async function POST(request: Request) {
               : "bad_password",
         },
         ip,
+        userAgent: request.headers.get("user-agent"),
       });
       return NextResponse.json({ error: INVALID }, { status: 401 });
     }
 
     await writeAudit({
-      actor: email,
-      action: "merchant.login",
+      actor: merchant.discordId ?? email,
+      role: "merchant",
+      action: "login.succeeded",
+      targetType: "session",
       merchantId: merchantIdString(merchant),
-      details: {},
+      outcome: "success",
+      details: { provider: "password" },
       ip,
+      userAgent: request.headers.get("user-agent"),
     });
 
     const response = NextResponse.json({ ok: true, redirectTo: "/dashboard" });

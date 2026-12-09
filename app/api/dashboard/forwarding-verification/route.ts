@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { logEvent } from "@/lib/audit/log";
 import { requireMerchantCookie, requireSameOrigin } from "@/lib/auth/gateway-guard";
 import {
   clearMerchantForwardingVerifications,
   listActiveForwardingVerifications,
 } from "@/lib/models/forwarding-verification";
 import { resolveMerchantStatus } from "@/lib/models/merchants";
+import { clientIp } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,6 +67,17 @@ export async function DELETE(request: Request) {
 
   try {
     await clearMerchantForwardingVerifications(guard.merchantId);
+    await logEvent({
+      actorId: guard.merchant.discordId ?? guard.merchant.email,
+      actorRole: "merchant",
+      merchantId: guard.merchantId,
+      action: "forwarding.verification_cleared",
+      targetType: "forwarding_verification",
+      outcome: "success",
+      ip: clientIp(request),
+      userAgent: request.headers.get("user-agent"),
+      meta: { source: "manual_dismiss", cleared: true },
+    });
     return NextResponse.json({ ok: true, cleared: true }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error(

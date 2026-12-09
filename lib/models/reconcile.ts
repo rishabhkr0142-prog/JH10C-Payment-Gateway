@@ -101,8 +101,12 @@ async function settle(
 
   await writeAudit({
     actor: "system:reconcile",
+    role: "system",
     action: "order.paid",
+    targetType: "order",
+    targetId: orderId,
     merchantId: order.merchantId,
+    outcome: "success",
     details: {
       orderId,
       paymentId,

@@ -75,10 +75,14 @@ export async function POST(request: Request) {
     if (!matches) {
       await writeAudit({
         actor: guard.merchant.discordId ?? guard.merchant.email,
-        action: "merchant.upi.failed_auth",
+        role: "merchant",
+        action: "upi.failed_auth",
+        targetType: "upi",
         merchantId,
+        outcome: "failure",
         details: { reason: "wrong_current_password" },
         ip,
+        userAgent: request.headers.get("user-agent"),
       });
       return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
     }
@@ -93,14 +97,16 @@ export async function POST(request: Request) {
 
     await writeAudit({
       actor: guard.merchant.discordId ?? guard.merchant.email,
-      action: outcome.appliedImmediately ? "merchant.upi.changed" : "merchant.upi.change_requested",
+      role: "merchant",
+      action: outcome.appliedImmediately ? "upi.changed" : "upi.change_requested",
+      targetType: "upi",
       merchantId,
+      outcome: "success",
       details: {
-        oldUpi: guard.merchant.upiId,
-        newUpi: parsed.value.newUpiId,
         effectiveAt: outcome.pendingUpiChange?.effectiveAt ?? null,
       },
       ip,
+      userAgent: request.headers.get("user-agent"),
     });
 
     const history = await listUpiChangesForMerchant(merchantId, 10);
@@ -135,10 +141,14 @@ export async function DELETE(request: Request) {
 
     await writeAudit({
       actor: guard.merchant.discordId ?? guard.merchant.email,
-      action: "merchant.upi.cancelled",
+      role: "merchant",
+      action: "upi.changed",
+      targetType: "upi",
       merchantId,
+      outcome: "success",
       details: {},
       ip: clientIp(request),
+      userAgent: request.headers.get("user-agent"),
     });
 
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });

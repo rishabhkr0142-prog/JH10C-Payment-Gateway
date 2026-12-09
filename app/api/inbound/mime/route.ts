@@ -7,6 +7,7 @@ import {
   parseGoogleForwardingEmail,
   parseGoogleForwardingVerificationLink,
 } from "@/lib/inbound/parser";
+import { logEvent } from "@/lib/audit/log";
 import { writeAudit } from "@/lib/models/audit";
 import {
   clearMerchantForwardingVerifications,
@@ -362,6 +363,18 @@ export async function POST(request: Request) {
     console.info(
       `[inbound/mime] merchant=${merchantId} reconcile=${post.matchOutcome} verificationCleanup=${post.verificationCleanup}`,
     );
+    if (post.verificationClearedCount > 0) {
+      await logEvent({
+        actorId: "inbound:famapp",
+        actorRole: "system",
+        merchantId,
+        action: "forwarding.verification_cleared",
+        targetType: "forwarding_verification",
+        outcome: "success",
+        ip,
+        meta: { source: "inbound_payment", cleared: true },
+      });
+    }
 
     return NextResponse.json(
       { ok: true, outcome: "accepted", paymentId: insertResult.paymentId },

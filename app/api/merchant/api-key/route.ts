@@ -34,11 +34,15 @@ export async function POST(request: Request) {
     await rotateMerchantApiKey(merchantIdString(merchant), apiKey.prefix, apiKey.hash);
 
     await writeAudit({
-      actor: merchant.email,
-      action: "merchant.api_key.rotated",
+      actor: merchant.discordId ?? merchant.email,
+      role: "merchant",
+      action: "api_key.regenerated",
+      targetType: "api_key",
       merchantId: merchantIdString(merchant),
+      outcome: "success",
       details: { prefix: apiKey.prefix },
       ip: clientIp(request),
+      userAgent: request.headers.get("user-agent"),
     });
 
     return NextResponse.json(

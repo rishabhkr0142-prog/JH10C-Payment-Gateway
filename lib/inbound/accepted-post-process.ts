@@ -8,13 +8,14 @@
 export interface AcceptedPostProcessResult {
   matchOutcome: string;
   verificationCleanup: "cleared" | "failed";
+  verificationClearedCount: number;
 }
 
 export async function runAcceptedPaymentPostProcess(options: {
   merchantId: string;
   utr: string;
   reconcile: (merchantId: string, utr: string) => Promise<{ outcome: string; reason?: string }>;
-  clearVerifications: (merchantId: string) => Promise<void>;
+  clearVerifications: (merchantId: string) => Promise<number | void>;
   onError?: (stage: "reconcile" | "verification_cleanup", message: string) => void;
 }): Promise<AcceptedPostProcessResult> {
   let matchOutcome = "skipped";
@@ -33,8 +34,10 @@ export async function runAcceptedPaymentPostProcess(options: {
   }
 
   let verificationCleanup: "cleared" | "failed" = "cleared";
+  let verificationClearedCount = 0;
   try {
-    await options.clearVerifications(options.merchantId);
+    const count = await options.clearVerifications(options.merchantId);
+    verificationClearedCount = typeof count === "number" ? count : 0;
   } catch (error) {
     verificationCleanup = "failed";
     options.onError?.(
@@ -43,5 +46,5 @@ export async function runAcceptedPaymentPostProcess(options: {
     );
   }
 
-  return { matchOutcome, verificationCleanup };
+  return { matchOutcome, verificationCleanup, verificationClearedCount };
 }

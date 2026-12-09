@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { logEvent } from "@/lib/audit/log";
+import { getRole } from "@/lib/auth/roles";
 import {
   OAUTH_STATE_COOKIE_NAME,
   SESSION_COOKIE_NAME,
@@ -87,8 +89,19 @@ export async function GET(request: Request) {
   }
 
   const url = new URL(request.url);
+  const userAgent = request.headers.get("user-agent");
   const oauthError = url.searchParams.get("error");
   if (oauthError) {
+    await logEvent({
+      actorId: "discord:oauth",
+      actorRole: "user",
+      action: "login.failed",
+      targetType: "session",
+      outcome: "failure",
+      ip,
+      userAgent,
+      meta: { provider: "discord", reason: "oauth_cancelled" },
+    });
     log.info("auth/discord/callback", `Discord OAuth cancelled or errored (${oauthError})`);
     return errorRedirect(request, "cancelled");
   }
@@ -99,6 +112,16 @@ export async function GET(request: Request) {
 
   const stateCheck = await verifyOAuthStateCookie(stateCookie, returnedState);
   if (!stateCheck.valid || !code) {
+    await logEvent({
+      actorId: "discord:oauth",
+      actorRole: "user",
+      action: "login.failed",
+      targetType: "session",
+      outcome: "failure",
+      ip,
+      userAgent,
+      meta: { provider: "discord", reason: "state_mismatch" },
+    });
     log.warn("auth/discord/callback", "Invalid or missing OAuth state/code");
     return errorRedirect(request, "state_mismatch");
   }
@@ -155,6 +178,16 @@ export async function GET(request: Request) {
     accessToken = undefined;
 
     if (!userRes.ok) {
+      await logEvent({
+        actorId: "discord:oauth",
+        actorRole: "user",
+        action: "login.failed",
+        targetType: "session",
+        outcome: "failure",
+        ip,
+        userAgent,
+        meta: { provider: "discord", reason: "user_fetch_failed" },
+      });
       log.warn("auth/discord/callback", `Discord user fetch failed with status ${userRes.status}`);
       return errorRedirect(request, "discord_down");
     }
@@ -165,11 +198,22 @@ export async function GET(request: Request) {
     const avatar = typeof discordUser.avatar === "string" && discordUser.avatar ? discordUser.avatar : null;
 
     if (!discordId || !username) {
+      await logEvent({
+        actorId: "discord:oauth",
+        actorRole: "user",
+        action: "login.failed",
+        targetType: "session",
+        outcome: "failure",
+        ip,
+        userAgent,
+        meta: { provider: "discord", reason: "missing_user_fields" },
+      });
       log.warn("auth/discord/callback", "Discord user payload missing id or username");
       return errorRedirect(request, "discord_down");
     }
 
     await upsertDiscordUser({ discordId, username, avatar });
+    const systemRole = await getRole({ discordId });
 
     const role = resolveRoleForDiscordId(discordId);
     const sessionToken = await createSessionToken({ discordId, username, avatar });
@@ -205,6 +249,19 @@ export async function GET(request: Request) {
       sameSite: "lax",
       path: "/",
       maxAge: SESSION_TTL_SECONDS,
+    });
+
+    await logEvent({
+      actorId: discordId,
+      actorRole: systemRole,
+      merchantId: null,
+      action: "login.succeeded",
+      targetType: "session",
+      targetId: discordId,
+      outcome: "success",
+      ip,
+      userAgent,
+      meta: { provider: "discord" },
     });
 
     log.info("auth/discord/callback", `Signed in Discord user ${discordId} with role=${role}`);

@@ -39,6 +39,7 @@ export const MERCHANT_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Email forwarding", href: "/dashboard/forwarding", icon: "mail" },
   { label: "Webhook", href: "/dashboard/webhook", icon: "webhook" },
   { label: "Leave a review", href: "/dashboard/review", icon: "review" },
+  { label: "Audit logs", href: "/dashboard/audit-logs", icon: "audit" },
   { label: "Settings", href: "/dashboard/settings", icon: "settings" },
 ] as const;
 
@@ -54,7 +55,7 @@ export const ADMIN_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Orders & payments", href: "/admin/payments", icon: "payments" },
   { label: "Site settings", href: "/admin/settings", icon: "settings" },
   { label: "Reviews", href: "/admin/reviews", icon: "review" },
-  { label: "Audit logs", icon: "audit", badge: "Soon", disabled: true },
+  { label: "Audit logs", href: "/admin/audit-logs", icon: "audit" },
 ] as const;
 
 export const CONSOLE_WEBSITE_ITEMS: readonly ConsoleNavItem[] = [

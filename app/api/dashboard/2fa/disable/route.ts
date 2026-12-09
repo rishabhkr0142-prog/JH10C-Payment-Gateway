@@ -46,14 +46,19 @@ export async function POST(request: Request) {
   }
 
   const ip = clientIp(request);
+  const userAgent = request.headers.get("user-agent");
   const lockSeconds = getTotpLockRemainingSeconds(stepUp.merchant);
   if (lockSeconds > 0) {
     await writeAudit({
       actor: stepUp.merchant.discordId ?? stepUp.merchant.email,
-      action: "merchant.2fa.verify_failed",
+      role: "merchant",
+      action: "2fa.locked",
+      targetType: "totp",
       merchantId: stepUp.merchantId,
-      details: { reason: "locked", stage: "disable" },
+      outcome: "failure",
+      details: { reason: "locked", stage: "disable", locked: true },
       ip,
+      userAgent,
     });
     return NextResponse.json(
       { error: "Too many failed attempts. Locked for 15 minutes." },
@@ -94,10 +99,14 @@ export async function POST(request: Request) {
       const failure = await recordMerchantTotpFailure(stepUp.merchantId);
       await writeAudit({
         actor: stepUp.merchant.discordId ?? stepUp.merchant.email,
-        action: "merchant.2fa.verify_failed",
+        role: "merchant",
+        action: failure.locked ? "2fa.locked" : "2fa.verify_failed",
+        targetType: "totp",
         merchantId: stepUp.merchantId,
+        outcome: "failure",
         details: { reason: "invalid_code", stage: "disable", locked: failure.locked },
         ip,
+        userAgent,
       });
       return NextResponse.json(
         {
@@ -112,10 +121,14 @@ export async function POST(request: Request) {
     await disableMerchantTotp(stepUp.merchantId);
     await writeAudit({
       actor: stepUp.merchant.discordId ?? stepUp.merchant.email,
-      action: "merchant.2fa.disabled",
+      role: "merchant",
+      action: "2fa.disabled",
+      targetType: "totp",
       merchantId: stepUp.merchantId,
+      outcome: "success",
       details: {},
       ip,
+      userAgent,
     });
 
     const response = NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });

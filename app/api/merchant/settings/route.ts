@@ -46,11 +46,15 @@ export async function PATCH(request: Request) {
     await updateMerchant(merchantIdString(merchant), { webhookUrl: webhook.value });
 
     await writeAudit({
-      actor: merchant.email,
-      action: "merchant.settings.webhook_updated",
+      actor: merchant.discordId ?? merchant.email,
+      role: "merchant",
+      action: "webhook.updated",
+      targetType: "webhook",
       merchantId: merchantIdString(merchant),
+      outcome: "success",
       details: { hasWebhook: webhook.value.length > 0 },
       ip: clientIp(request),
+      userAgent: request.headers.get("user-agent"),
     });
 
     return NextResponse.json(

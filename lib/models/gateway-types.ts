@@ -260,14 +260,21 @@ export interface OrderDocument {
 export interface AuditLogDocument {
   actor: string;
   actorId?: string;
+  actorRole?: SystemRole | "user" | "system";
   role?: SystemRole | "user" | "system";
   action: string;
+  targetType?: string | null;
   targetId?: string | null;
   merchantId: string | null;
+  outcome?: "success" | "failure";
+  meta?: Record<string, unknown>;
   details: Record<string, unknown>;
   ip: string;
+  ipMasked?: string;
+  userAgentShort?: string;
   time?: string;
   createdAt: string;
+  expiresAt?: Date;
 }
 
 export const WEBHOOK_STATUSES = ["pending", "success", "failed"] as const;

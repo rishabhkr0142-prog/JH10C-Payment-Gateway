@@ -58,14 +58,19 @@ export async function POST(request: Request) {
   }
 
   const ip = clientIp(request);
+  const userAgent = request.headers.get("user-agent");
   const lockSeconds = getTotpLockRemainingSeconds(guard.merchant);
   if (lockSeconds > 0) {
     await writeAudit({
       actor: guard.merchant.discordId ?? guard.merchant.email,
-      action: "merchant.2fa.verify_failed",
+      role: "merchant",
+      action: "2fa.locked",
+      targetType: "totp",
       merchantId: guard.merchantId,
-      details: { reason: "locked", stage: "verify" },
+      outcome: "failure",
+      details: { reason: "locked", stage: "verify", locked: true },
       ip,
+      userAgent,
     });
     return NextResponse.json(
       {
@@ -107,10 +112,14 @@ export async function POST(request: Request) {
       const failure = await recordMerchantTotpFailure(guard.merchantId);
       await writeAudit({
         actor: guard.merchant.discordId ?? guard.merchant.email,
-        action: "merchant.2fa.verify_failed",
+        role: "merchant",
+        action: failure.locked ? "2fa.locked" : "2fa.verify_failed",
+        targetType: "totp",
         merchantId: guard.merchantId,
+        outcome: "failure",
         details: { reason: "invalid_code", stage: "verify", locked: failure.locked },
         ip,
+        userAgent,
       });
       return NextResponse.json(
         {
@@ -129,10 +138,14 @@ export async function POST(request: Request) {
 
     await writeAudit({
       actor: guard.merchant.discordId ?? guard.merchant.email,
-      action: "merchant.2fa.verified",
+      role: "merchant",
+      action: "2fa.verified",
+      targetType: "totp",
       merchantId: guard.merchantId,
+      outcome: "success",
       details: { method: verifiedMethod },
       ip,
+      userAgent,
     });
 
     const response = NextResponse.json(

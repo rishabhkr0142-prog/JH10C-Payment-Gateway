@@ -10,6 +10,11 @@ import {
   unsealOneTimeApiKey,
 } from "@/lib/auth/gateway-crypto";
 import { auditLogsCollection, writeAudit } from "@/lib/models/audit";
+import {
+  AUDIT_RETENTION_SECONDS,
+  maskIp,
+  sanitizeAuditMeta,
+} from "@/lib/audit/log-core";
 import { toSafeAdminMerchantView } from "@/lib/auth/role-core";
 import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes";
 import { expirePendingOrdersForMerchant, ordersCollection } from "@/lib/models/orders";
@@ -1079,21 +1084,32 @@ export async function purgeMerchant(
 
   // Write ONE audit entry BEFORE removing any data; auditLogs itself is never deleted.
   try {
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
+    const safeMeta = sanitizeAuditMeta({
+      expiredOrders: plannedCounts.orders,
+    });
     await auditLogs.insertOne({
       actor: options.adminDiscordId,
+      actorId: options.adminDiscordId,
+      actorRole: "super_admin",
+      role: "super_admin",
       action: "merchant.purged",
+      targetType: "merchant",
+      targetId: merchantId,
       merchantId,
+      outcome: "success",
+      meta: safeMeta,
       details: {
-        email: current.email,
-        discordId: current.discordId ?? null,
-        adminDiscordId: options.adminDiscordId,
-        adminUsername: options.adminUsername ?? "",
-        counts: plannedCounts,
+        ...safeMeta,
         forcePurgeRecords: Boolean(options.forcePurgeRecords),
         note: options.note,
       },
-      ip: options.ip.slice(0, 64),
-      createdAt: new Date().toISOString(),
+      ip: maskIp(options.ip),
+      ipMasked: maskIp(options.ip),
+      time: nowIso,
+      createdAt: nowIso,
+      expiresAt: new Date(nowDate.getTime() + AUDIT_RETENTION_SECONDS * 1000),
     });
   } catch (error) {
     console.error("[purgeMerchant] Failed to write audit log:", error);

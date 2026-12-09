@@ -68,10 +68,14 @@ export async function POST(request: Request) {
     if (!matches) {
       await writeAudit({
         actor: guard.merchant.discordId ?? guard.merchant.email,
-        action: "merchant.password.failed",
+        role: "merchant",
+        action: "password.failed",
+        targetType: "password",
         merchantId,
+        outcome: "failure",
         details: { reason: "wrong_current_password" },
         ip,
+        userAgent: request.headers.get("user-agent"),
       });
       return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
     }
@@ -81,10 +85,14 @@ export async function POST(request: Request) {
 
     await writeAudit({
       actor: guard.merchant.discordId ?? guard.merchant.email,
-      action: "merchant.password.changed",
+      role: "merchant",
+      action: "password.changed",
+      targetType: "password",
       merchantId,
+      outcome: "success",
       details: { sessionVersion },
       ip,
+      userAgent: request.headers.get("user-agent"),
     });
 
     const response = NextResponse.json(

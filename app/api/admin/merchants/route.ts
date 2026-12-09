@@ -3,6 +3,7 @@ import { guardAdminMutation, requireAdmin } from "@/lib/auth/api-guard";
 import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
 import { listAuditLogs, writeAudit } from "@/lib/models/audit";
+import { maskIp } from "@/lib/audit/log-core";
 import { MERCHANT_STATUSES, type MerchantStatus } from "@/lib/models/gateway-types";
 import {
   approveMerchantAccount,
@@ -53,10 +54,10 @@ export async function GET(request: Request) {
           merchant: toAdminMerchantView(merchant),
           auditLogs: logs.map((entry) => ({
             id: entry._id.toString(),
-            actor: entry.actor,
+            actor: entry.actorId ?? entry.actor,
             action: entry.action,
             note: typeof entry.details?.note === "string" ? entry.details.note : "",
-            ip: entry.ip,
+            ip: entry.ipMasked ?? maskIp(entry.ip),
             createdAt: entry.createdAt,
           })),
         },

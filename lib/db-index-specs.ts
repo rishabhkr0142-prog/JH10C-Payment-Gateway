@@ -176,6 +176,17 @@ export const INDEX_SPECS: IndexSpec[] = [
     name: "audit_merchant_created",
     keys: { merchantId: 1, createdAt: -1 },
   },
+  {
+    collection: "auditLogs",
+    name: "audit_actor_created",
+    keys: { actorId: 1, createdAt: -1 },
+  },
+  {
+    collection: "auditLogs",
+    name: "audit_expires_ttl",
+    keys: { expiresAt: 1 },
+    expireAfterSeconds: 0,
+  },
 
   // ---------------------------------------------------------- webhookDeliveries
   {

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { queryAuditEvents } from "@/lib/audit/log";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
@@ -163,13 +165,18 @@ export default async function DashboardPage() {
 
   const merchantId = merchantIdString(merchant);
 
-  const [totals, unmatched, paidCount, existingReview, forwardingVerifications] = await Promise.all([
-    merchantTotals(merchantId),
-    countUnmatchedPayments(merchantId),
-    countPaidOrdersForMerchant(merchantId),
-    findReviewByMerchantId(merchantId),
-    listActiveForwardingVerifications(merchantId),
-  ]);
+  const [totals, unmatched, paidCount, existingReview, forwardingVerifications, recentSecurity] =
+    await Promise.all([
+      merchantTotals(merchantId),
+      countUnmatchedPayments(merchantId),
+      countPaidOrdersForMerchant(merchantId),
+      findReviewByMerchantId(merchantId),
+      listActiveForwardingVerifications(merchantId),
+      queryAuditEvents({ merchantId, excludeAdminInternal: true, limit: 5 }).catch(() => ({
+        items: [],
+        nextCursor: null,
+      })),
+    ]);
 
   const isTest = merchant.mode === "test";
   const displayName = resolveMerchantAuthorName(
@@ -240,6 +247,60 @@ export default async function DashboardPage() {
         initialReview={existingReview}
         displayName={displayName}
       />
+
+      <section className="card space-y-3 p-5" aria-labelledby="recent-security-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="recent-security-heading" className="text-[14px] font-semibold tracking-[-0.015em] text-fg">
+              Recent security activity
+            </h2>
+            <p className="mt-0.5 text-[12px] text-fg-muted">
+              Latest 5 audited events on your merchant account.
+            </p>
+          </div>
+          <Link
+            href="/dashboard/audit-logs"
+            className="text-[12px] font-medium text-accent-fg underline-offset-4 hover:underline"
+          >
+            View all logs
+          </Link>
+        </div>
+
+        {recentSecurity.items.length === 0 ? (
+          <p className="text-[12.5px] text-fg-subtle">No recent security events yet.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {recentSecurity.items.map((item) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px]"
+              >
+                <div className="min-w-0">
+                  <span className="font-medium text-fg">{item.eventLabel}</span>
+                  <span className="ml-2 font-mono text-[10.5px] text-fg-subtle">
+                    {item.ipMasked}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {item.outcome === "failure" ? (
+                    <span className="rounded-full border border-danger/45 bg-danger/10 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-danger">
+                      Failure
+                    </span>
+                  ) : (
+                    <Badge tone="line">Success</Badge>
+                  )}
+                  <span className="font-mono text-[10.5px] text-fg-subtle">
+                    {new Date(item.createdAt).toLocaleDateString("en-IN", {
+                      day: "2-digit",
+                      month: "short",
+                    })}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <ComingSoon

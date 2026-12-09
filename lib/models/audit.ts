@@ -2,14 +2,14 @@ import "server-only";
 
 import type { Collection, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import { logEvent } from "@/lib/audit/log";
 import type { AuditLogDocument, SystemRole } from "@/lib/models/gateway-types";
 
 /**
- * Audit log.
+ * Append-only audit log compatibility bridge.
  *
- * Writes are fire-and-forget: an audit failure must never break the request it
- * describes. Reads are limited and never expose secrets (details are chosen by
- * the caller and must be safe — this module does not sanitise them).
+ * `writeAudit` delegates to `logEvent` so existing callers automatically benefit
+ * from strict metadata allowlist sanitization, IP masking, and 90-day TTL.
  */
 
 export async function auditLogsCollection(): Promise<Collection<AuditLogDocument>> {
@@ -22,31 +22,28 @@ export interface AuditInput {
   actorId?: string;
   role?: SystemRole | "user" | "system";
   action: string;
+  targetType?: string | null;
   targetId?: string | null;
   merchantId?: string | null;
+  outcome?: "success" | "failure";
   details?: Record<string, unknown>;
   ip?: string;
+  userAgent?: string | null;
 }
 
 export async function writeAudit(input: AuditInput): Promise<void> {
-  try {
-    const collection = await auditLogsCollection();
-    const now = new Date().toISOString();
-    await collection.insertOne({
-      actor: input.actor.slice(0, 120),
-      actorId: (input.actorId ?? input.actor).slice(0, 120),
-      ...(input.role ? { role: input.role } : {}),
-      action: input.action.slice(0, 80),
-      targetId: input.targetId !== undefined ? input.targetId : (input.merchantId ?? null),
-      merchantId: input.merchantId ?? null,
-      details: input.details ?? {},
-      ip: (input.ip ?? "unknown").slice(0, 64),
-      time: now,
-      createdAt: now,
-    });
-  } catch (error) {
-    console.error("[audit] Failed to write audit log:", error);
-  }
+  await logEvent({
+    actorId: input.actorId ?? input.actor,
+    actorRole: input.role ?? "system",
+    merchantId: input.merchantId ?? null,
+    action: input.action,
+    targetType: input.targetType ?? (input.merchantId ? "merchant" : null),
+    targetId: input.targetId !== undefined ? input.targetId : (input.merchantId ?? null),
+    outcome: input.outcome,
+    ip: input.ip,
+    userAgent: input.userAgent,
+    meta: input.details,
+  });
 }
 
 export async function listAuditLogs(options: {

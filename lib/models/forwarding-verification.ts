@@ -91,7 +91,8 @@ export async function listActiveForwardingVerifications(
   }));
 }
 
-export async function clearMerchantForwardingVerifications(merchantId: string): Promise<void> {
+export async function clearMerchantForwardingVerifications(merchantId: string): Promise<number> {
   const collection = await forwardingVerificationsCollection();
-  await collection.deleteMany({ merchantId });
+  const res = await collection.deleteMany({ merchantId });
+  return res.deletedCount ?? 0;
 }
