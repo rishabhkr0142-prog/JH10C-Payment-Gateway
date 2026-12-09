@@ -243,6 +243,11 @@ export async function parseGoogleForwardingEmail(
 
   const code = labeledMatch?.[1];
   if (!code) {
+    const mask = (s: string) =>
+      s.replace(/\S+@\S+/g, "[email]").replace(/\d/g, "#").slice(0, 700);
+    console.warn(
+      `[inbound/mime] google confirmation: no code. hasText=${Boolean(parsed.text)} hasHtml=${Boolean(parsed.html)} textLen=${normalized.length} subject="${mask(subject)}" text="${mask(normalized)}"`,
+    );
     return { outcome: "rejected", reason: "missing_confirmation_code", rawSha256 };
   }
 
