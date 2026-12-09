@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { requireMerchantCookie } from "@/lib/auth/gateway-guard";
+import { listActiveForwardingVerifications } from "@/lib/models/forwarding-verification";
+import { resolveMerchantStatus } from "@/lib/models/merchants";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+
+export async function GET(request: Request) {
+  const guard = await requireMerchantCookie(request);
+  if (!guard.ok || !guard.merchantId || !guard.merchant) {
+    return guard.response!;
+  }
+
+  if (resolveMerchantStatus(guard.merchant) !== "approved") {
+    return NextResponse.json(
+      { error: "Merchant account is not approved." },
+      { status: 403, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  try {
+    const verifications = await listActiveForwardingVerifications(guard.merchantId);
+    return NextResponse.json({ verifications }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    console.error(
+      "[dashboard/forwarding-verification] Failed to load:",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return NextResponse.json(
+      { error: "Could not load forwarding verification status." },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
+  }
+}

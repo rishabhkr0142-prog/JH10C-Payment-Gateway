@@ -21,6 +21,7 @@ import { getSiteSettings } from "@/lib/data";
 import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import { merchantTotals } from "@/lib/models/orders";
+import { listActiveForwardingVerifications } from "@/lib/models/forwarding-verification";
 import { countUnmatchedPayments } from "@/lib/models/payments";
 import {
   countPaidOrdersForMerchant,
@@ -161,11 +162,12 @@ export default async function DashboardPage() {
 
   const merchantId = merchantIdString(merchant);
 
-  const [totals, unmatched, paidCount, existingReview] = await Promise.all([
+  const [totals, unmatched, paidCount, existingReview, forwardingVerifications] = await Promise.all([
     merchantTotals(merchantId),
     countUnmatchedPayments(merchantId),
     countPaidOrdersForMerchant(merchantId),
     findReviewByMerchantId(merchantId),
+    listActiveForwardingVerifications(merchantId),
   ]);
 
   const isTest = merchant.mode === "test";
@@ -223,6 +225,7 @@ export default async function DashboardPage() {
             forwardingAddress={forwardingAddress(merchant.inboxId)}
             verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
             confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
+            initialVerifications={forwardingVerifications}
             stats={normalizeInboundStats(merchant.inboundStats)}
             canRotate={true}
           />

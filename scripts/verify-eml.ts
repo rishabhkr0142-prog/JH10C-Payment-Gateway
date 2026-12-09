@@ -56,7 +56,11 @@ async function main() {
           dkimResult: "pass",
           signingDomain: dkimResult.signingDomain,
           hasCode: parsedGoogle.outcome === "confirmation",
-          reason: parsedGoogle.outcome === "confirmation" ? undefined : parsedGoogle.reason,
+          hasVerificationLink: parsedGoogle.outcome === "link_confirmation",
+          reason:
+            parsedGoogle.outcome === "rejected" || parsedGoogle.outcome === "ignored"
+              ? parsedGoogle.reason
+              : undefined,
         },
         null,
         2,

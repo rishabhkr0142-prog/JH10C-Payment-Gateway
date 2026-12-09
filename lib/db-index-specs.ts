@@ -221,6 +221,19 @@ export const INDEX_SPECS: IndexSpec[] = [
     keys: { createdAt: 1 },
     expireAfterSeconds: 600,
   },
+
+  // ---------------------------------------------------- forwardingVerifications
+  {
+    collection: "forwardingVerifications",
+    name: "forwarding_verification_merchant_received",
+    keys: { merchantId: 1, receivedAt: -1 },
+  },
+  {
+    collection: "forwardingVerifications",
+    name: "forwarding_verification_expires_ttl",
+    keys: { expiresAt: 1 },
+    expireAfterSeconds: 0,
+  },
 ];
 
 /** Idempotent: `createIndex` is a no-op when an identical index already exists,

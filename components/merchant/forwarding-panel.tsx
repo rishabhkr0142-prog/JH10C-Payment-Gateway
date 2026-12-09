@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/merchant/copy-button";
 import { Button } from "@/components/ui/button";
 import type {
   ForwardingConfirmation,
+  ForwardingVerificationView,
   MerchantInboundStats,
 } from "@/lib/models/gateway-types";
+
+const POLL_INTERVAL_MS = 10_000;
 
 function formatTimestamp(iso: string | null | undefined): string {
   if (!iso) return "Never";
@@ -28,17 +31,20 @@ export function ForwardingPanel({
   forwardingAddress: initialAddress,
   verified,
   confirmation = null,
+  initialVerifications = [],
   stats,
   canRotate = true,
 }: {
   forwardingAddress: string;
   verified: boolean;
   confirmation?: ForwardingConfirmation | null;
+  initialVerifications?: ForwardingVerificationView[];
   stats?: MerchantInboundStats;
   canRotate?: boolean;
 }) {
   const router = useRouter();
   const [address, setAddress] = useState(initialAddress);
+  const [verifications, setVerifications] = useState<ForwardingVerificationView[]>(initialVerifications);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
@@ -52,6 +58,55 @@ export function ForwardingPanel({
     duplicates: 0,
     rateLimited: 0,
   };
+
+  useEffect(() => {
+    setVerifications(initialVerifications);
+  }, [initialVerifications]);
+
+  useEffect(() => {
+    if (!canRotate) return;
+
+    let cancelled = false;
+
+    async function fetchVerifications() {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      try {
+        const res = await fetch("/api/dashboard/forwarding-verification", {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as
+          | { verifications?: ForwardingVerificationView[] }
+          | null;
+        if (!cancelled && Array.isArray(data?.verifications)) {
+          setVerifications(data.verifications);
+        }
+      } catch {
+        // Ignore transient network errors during background polling.
+      }
+    }
+
+    void fetchVerifications();
+    const timer = window.setInterval(() => {
+      void fetchVerifications();
+    }, POLL_INTERVAL_MS);
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        void fetchVerifications();
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [canRotate]);
 
   async function handleRotate() {
     setRotating(true);
@@ -162,6 +217,46 @@ export function ForwardingPanel({
           </div>
         ) : null}
 
+        {verifications.length > 0 ? (
+          <div className="ds-input space-y-3 border border-accent/40 bg-accent-soft p-3.5" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg">
+                Gmail verification pending
+              </span>
+              <span className="text-[11px] text-fg-subtle">
+                Link expires in 24 hours
+              </span>
+            </div>
+            <div className="space-y-2">
+              {verifications.map((item) => {
+                const safeHref = item.link.startsWith("https://") ? item.link : "#";
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p className="text-[11.5px] text-fg-muted">
+                      Received {formatTimestamp(item.receivedAt)}
+                    </p>
+                    <a
+                      href={safeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ds-btn inline-flex min-h-10 items-center justify-center bg-accent px-3.5 text-[12.5px] font-medium text-accent-ink transition-opacity hover:opacity-90"
+                    >
+                      Open verification link
+                    </a>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : !confirmation ? (
+          <p className="ds-input border border-line bg-surface px-3 py-2 text-[11.5px] leading-relaxed text-fg-subtle">
+            No pending Gmail verification. If you add this address in Gmail, the verification link or code appears here automatically within a few seconds.
+          </p>
+        ) : null}
+
         {confirmation ? (
           <div className="ds-input space-y-2 border border-accent/40 bg-accent-soft p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -179,11 +274,7 @@ export function ForwardingPanel({
               <CopyButton value={confirmation.code} label="Copy code" copiedLabel="Copied" />
             </div>
           </div>
-        ) : (
-          <p className="ds-input border border-line bg-surface px-3 py-2 text-[11.5px] leading-relaxed text-fg-subtle">
-            No active Gmail forwarding confirmation code received in the last 24 hours.
-          </p>
-        )}
+        ) : null}
 
         <ol className="space-y-1.5 text-[12.5px] leading-relaxed text-fg-muted">
           <li>
@@ -191,7 +282,7 @@ export function ForwardingPanel({
             <strong className="font-medium text-fg">Add forwarding address</strong>, and paste the address above.
           </li>
           <li>
-            2. Copy the confirmation code shown here back into Gmail to verify forwarding.
+            2. Open the Gmail verification link or copy the confirmation code shown here back into Gmail.
           </li>
           <li>
             3. Create a Gmail filter: from{" "}

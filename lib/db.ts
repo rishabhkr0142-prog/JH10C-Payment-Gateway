@@ -88,4 +88,5 @@ export const COLLECTIONS = {
   webhookDeliveries: "webhookDeliveries",
   rateLimits: "rateLimits",
   inboundTokens: "inboundTokens",
+  forwardingVerifications: "forwardingVerifications",
 } as const;

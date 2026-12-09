@@ -33,8 +33,8 @@ const FAMAPP_SENDER = "no-reply@famapp.in";
 const FAMAPP_DOMAIN = "famapp.in";
 const FAMAPP_REQUIRED_HEADERS = ["from", "subject", "date", "message-id"] as const;
 
-const GOOGLE_FORWARDING_SENDER = "forwarding-noreply@google.com";
-const GOOGLE_DOMAIN = "google.com";
+const GOOGLE_FORWARDING_SENDER_RE = /^(?:forwarding-noreply|noreply|no-reply)@(?:mail\.)?google\.com$/;
+const GOOGLE_SIGNING_DOMAINS = ["google.com", "mail.google.com"] as const;
 const GOOGLE_REQUIRED_HEADERS = ["from", "subject"] as const;
 
 export interface VerifyInboundDkimOptions {
@@ -182,23 +182,26 @@ export async function verifyInboundDkim(
     return { ok: false, reason: evaluated.reason, fromDomain };
   }
 
-  if (fromAddress === GOOGLE_FORWARDING_SENDER) {
+  if (GOOGLE_FORWARDING_SENDER_RE.test(fromAddress)) {
     if (countRawHeaderOccurrences(dkim, GOOGLE_REQUIRED_HEADERS) > 1) {
       return { ok: false, reason: "duplicate_headers", fromDomain };
     }
 
-    const evaluated = evaluateDomainSignatures(dkim, GOOGLE_DOMAIN, GOOGLE_REQUIRED_HEADERS);
-    if (evaluated.ok) {
-      return {
-        ok: true,
-        kind: "google_forwarding",
-        fromAddress,
-        signingDomain: GOOGLE_DOMAIN,
-        selector: evaluated.match.selector ?? null,
-      };
+    for (const allowedDomain of GOOGLE_SIGNING_DOMAINS) {
+      const evaluated = evaluateDomainSignatures(dkim, allowedDomain, GOOGLE_REQUIRED_HEADERS);
+      if (evaluated.ok) {
+        return {
+          ok: true,
+          kind: "google_forwarding",
+          fromAddress,
+          signingDomain: allowedDomain,
+          selector: evaluated.match.selector ?? null,
+        };
+      }
     }
 
-    return { ok: false, reason: evaluated.reason, fromDomain };
+    const fallbackEval = evaluateDomainSignatures(dkim, "google.com", GOOGLE_REQUIRED_HEADERS);
+    return { ok: false, reason: fallbackEval.ok ? "dkim_failed" : fallbackEval.reason, fromDomain };
   }
 
   return { ok: false, reason: "invalid_sender", fromDomain };

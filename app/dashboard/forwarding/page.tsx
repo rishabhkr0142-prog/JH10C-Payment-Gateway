@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
+import { listActiveForwardingVerifications } from "@/lib/models/forwarding-verification";
 import {
   activeForwardingConfirmation,
   ensureMerchantInboxId,
   forwardingAddress,
+  merchantIdString,
   normalizeInboundStats,
   resolveMerchantStatus,
 } from "@/lib/models/merchants";
@@ -25,6 +27,11 @@ export default async function DashboardForwardingPage() {
     merchant = await ensureMerchantInboxId(merchant);
   }
 
+  const verifications =
+    merchant && resolveMerchantStatus(merchant) === "approved"
+      ? await listActiveForwardingVerifications(merchantIdString(merchant))
+      : [];
+
   return (
     <div className="space-y-6">
       <DashboardPageHeader
@@ -39,6 +46,7 @@ export default async function DashboardForwardingPage() {
           forwardingAddress={forwardingAddress(merchant.inboxId)}
           verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
           confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
+          initialVerifications={verifications}
           stats={normalizeInboundStats(merchant.inboundStats)}
           canRotate={resolveMerchantStatus(merchant) === "approved"}
         />

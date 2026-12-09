@@ -39,6 +39,20 @@ export interface ForwardingConfirmation {
   receivedAt: string;
 }
 
+export interface ForwardingVerificationDocument {
+  merchantId: string;
+  link: string;
+  receivedAt: Date;
+  expiresAt: Date;
+}
+
+export interface ForwardingVerificationView {
+  id: string;
+  link: string;
+  receivedAt: string;
+  expiresAt: string;
+}
+
 export interface MerchantInboundStats {
   lastReceivedAt: string | null;
   accepted: number;

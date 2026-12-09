@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { simpleParser } from "mailparser";
 import { parseRupeesToPaise } from "../money.ts";
+import { extractGoogleForwardingVerificationLink } from "./google-link.ts";
 
 /**
  * Pure MIME email parser for FamApp credit receipts and Gmail forwarding
@@ -40,6 +41,7 @@ export type FamAppParseResult =
 
 export type GoogleForwardingParseResult =
   | { outcome: "confirmation"; code: string; rawSha256: string }
+  | { outcome: "link_confirmation"; link: string; rawSha256: string }
   | { outcome: "ignored"; reason: "non_confirmation_subject"; rawSha256: string }
   | { outcome: "rejected"; reason: "missing_confirmation_code"; rawSha256: string };
 
@@ -229,27 +231,49 @@ export async function parseGoogleForwardingEmail(
   });
 
   const subject = (parsed.subject ?? "").replace(/\s+/g, " ").trim();
-  if (!subject.toLowerCase().includes("forwarding confirmation")) {
+  const rawPlain = parsed.text ?? "";
+  // Strip URLs before looking for the numeric code so we never read link digits.
+  const withoutLinks = rawPlain.replace(/https?:\/\/\S+/gi, " ");
+  const normalized = withoutLinks.replace(/\s+/g, " ").trim();
+
+  const matchesConfirmationPattern =
+    subject.toLowerCase().includes("forwarding confirmation") ||
+    /\b(?:forwarding\s+confirmation|automatically\s+forward\s+mail|confirm\s+forwarding)\b/i.test(
+      normalized,
+    );
+
+  if (!matchesConfirmationPattern) {
     return { outcome: "ignored", reason: "non_confirmation_subject", rawSha256 };
   }
-
-  // Strip URLs before looking for the numeric code so we never follow/read link digits.
-  const withoutLinks = (parsed.text ?? "").replace(/https?:\/\/\S+/gi, " ");
-  const normalized = withoutLinks.replace(/\s+/g, " ").trim();
 
   const labeledMatch =
     /(?:confirmation\s*code(?:\s+is)?)\s*[:#-]?\s*(\d{6,12})\b/i.exec(normalized) ??
     /\bcode\s*[:#-]\s*(\d{6,12})\b/i.exec(normalized);
 
   const code = labeledMatch?.[1];
-  if (!code) {
-    const mask = (s: string) =>
-      s.replace(/\S+@\S+/g, "[email]").replace(/\d/g, "#").slice(0, 700);
-    console.warn(
-      `[inbound/mime] google confirmation: no code. hasText=${Boolean(parsed.text)} hasHtml=${Boolean(parsed.html)} textLen=${normalized.length} subject="${mask(subject)}" text="${mask(normalized)}"`,
-    );
-    return { outcome: "rejected", reason: "missing_confirmation_code", rawSha256 };
+  if (code) {
+    return { outcome: "confirmation", code, rawSha256 };
   }
 
-  return { outcome: "confirmation", code, rawSha256 };
+  const verificationLink = extractGoogleForwardingVerificationLink(rawPlain, parsed.html);
+  if (verificationLink) {
+    return { outcome: "link_confirmation", link: verificationLink, rawSha256 };
+  }
+
+  return { outcome: "rejected", reason: "missing_confirmation_code", rawSha256 };
+}
+
+/**
+ * Extracts only a strict allowlisted Google forwarding verification link from a
+ * pre-verified Google MIME message, returning `null` if none is present.
+ */
+export async function parseGoogleForwardingVerificationLink(
+  rawMime: Buffer | string,
+): Promise<string | null> {
+  const rawBuffer = typeof rawMime === "string" ? Buffer.from(rawMime, "utf8") : rawMime;
+  const parsed = await simpleParser(rawBuffer, {
+    skipHtmlToText: true,
+    skipImageLinks: true,
+  });
+  return extractGoogleForwardingVerificationLink(parsed.text ?? "", parsed.html);
 }

@@ -5,8 +5,10 @@ import { verifyInboundDkim } from "@/lib/inbound/dkim";
 import {
   parseFamAppReceiptEmail,
   parseGoogleForwardingEmail,
+  parseGoogleForwardingVerificationLink,
 } from "@/lib/inbound/parser";
 import { writeAudit } from "@/lib/models/audit";
+import { saveForwardingVerification } from "@/lib/models/forwarding-verification";
 import { consumeInboundReplayToken } from "@/lib/models/inbound-tokens";
 import {
   findMerchantByInboxId,
@@ -202,14 +204,58 @@ export async function POST(request: Request) {
       const parsedGoogle = await parseGoogleForwardingEmail(bodyMime);
       if (parsedGoogle.outcome === "confirmation") {
         await saveMerchantForwardingConfirmation(merchantId, parsedGoogle.code);
+        const optionalLink = await parseGoogleForwardingVerificationLink(bodyMime);
+        let verificationId: string | undefined;
+        if (optionalLink) {
+          const savedLink = await saveForwardingVerification(merchantId, optionalLink);
+          if (savedLink.saved) verificationId = savedLink.id;
+        }
         await writeAudit({
           actor: "inbound:gmail_forwarding",
           action: "merchant.forwarding.confirmation_received",
           merchantId,
-          details: { rawSha256: parsedGoogle.rawSha256 },
+          details: {
+            rawSha256: parsedGoogle.rawSha256,
+            hasCode: true,
+            hasLink: Boolean(verificationId),
+            verificationId,
+          },
           ip,
         });
         console.info(`[inbound/mime] merchant=${merchantId} outcome=forwarding_confirmation`);
+        return NextResponse.json(
+          { ok: true, outcome: "forwarding_confirmation" },
+          { headers: NO_STORE_HEADERS },
+        );
+      }
+
+      if (parsedGoogle.outcome === "link_confirmation") {
+        const savedLink = await saveForwardingVerification(merchantId, parsedGoogle.link);
+        if (!savedLink.saved) {
+          await recordMerchantInboundOutcome(merchantId, "rejected");
+          await writeAudit({
+            actor: "inbound:gmail_forwarding",
+            action: "payment.inbound_rejected",
+            merchantId,
+            details: { reason: "invalid_verification_link", rawSha256: parsedGoogle.rawSha256 },
+            ip,
+          });
+          return NextResponse.json({ ok: true, outcome: "rejected" }, { headers: NO_STORE_HEADERS });
+        }
+
+        await writeAudit({
+          actor: "inbound:gmail_forwarding",
+          action: "merchant.forwarding.confirmation_received",
+          merchantId,
+          details: {
+            rawSha256: parsedGoogle.rawSha256,
+            hasCode: false,
+            hasLink: true,
+            verificationId: savedLink.id,
+          },
+          ip,
+        });
+        console.info(`[inbound/mime] merchant=${merchantId} outcome=forwarding_verification_link`);
         return NextResponse.json(
           { ok: true, outcome: "forwarding_confirmation" },
           { headers: NO_STORE_HEADERS },
