@@ -17,6 +17,7 @@ import { getAuthSession, getSessionRole } from "@/lib/auth/guard";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import { isAdminOrSuperRole } from "@/lib/auth/roles";
 import type { Viewer } from "@/lib/auth/client";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 
 /**
@@ -28,7 +29,7 @@ import { getSiteSettings } from "@/lib/data";
  */
 
 export const metadata: Metadata = {
-  title: { default: "Dashboard", template: "%s · UPI PAYGATE" },
+  title: { default: "Dashboard", template: `%s · ${BRAND.name}` },
   robots: { index: false, follow: false, nocache: true },
 };
 
@@ -98,7 +99,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <ConsoleShell
-      siteName={settings?.siteName ?? "UPI PAYGATE"}
+      siteName={settings?.siteName ?? BRAND.name}
       groupLabel="Merchant"
       items={MERCHANT_SIDEBAR_ITEMS}
       viewer={viewer}

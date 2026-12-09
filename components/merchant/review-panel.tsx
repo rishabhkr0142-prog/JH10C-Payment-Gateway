@@ -5,6 +5,7 @@ import { AdminCard, textareaClass } from "@/components/admin/form-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AdminReview } from "@/lib/types";
+import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 /**
@@ -142,7 +143,7 @@ export function ReviewPanel({
             maxLength={500}
             minLength={10}
             required
-            placeholder="Share your real experience using UPI PAYGATE (10–500 characters)..."
+            placeholder={`Share your real experience using ${BRAND.name} (10–500 characters)...`}
           />
         </div>
 

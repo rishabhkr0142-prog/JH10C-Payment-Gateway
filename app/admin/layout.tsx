@@ -5,6 +5,7 @@ import { requireAdminSession } from "@/lib/auth/guard";
 import { discordAvatarUrl } from "@/lib/auth/token";
 import type { Viewer } from "@/lib/auth/client";
 import { countPendingMerchants } from "@/lib/models/merchants";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 
 /**
@@ -15,7 +16,7 @@ import { getSiteSettings } from "@/lib/data";
  */
 
 export const metadata: Metadata = {
-  title: { default: "Admin", template: "%s · UPI PAYGATE Admin" },
+  title: { default: "Admin", template: `%s · ${BRAND.name} Admin` },
   robots: { index: false, follow: false, nocache: true },
 };
 
@@ -47,7 +48,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <ConsoleShell
-      siteName={settings?.siteName ?? "UPI PAYGATE"}
+      siteName={settings?.siteName ?? BRAND.name}
       groupLabel="Admin"
       items={items}
       viewer={viewer}

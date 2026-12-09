@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Section } from "@/components/ui/section";
+import { BRAND } from "@/lib/brand";
 
 /**
  * Honest disclosure band.
@@ -14,7 +15,7 @@ export function DisclaimerNote() {
 
         <div className="mt-3 grid gap-4 text-[12.5px] leading-relaxed text-fg-muted sm:grid-cols-2">
           <p>
-            <span className="font-medium text-fg">Independent tool.</span> UPI PAYGATE is an
+            <span className="font-medium text-fg">Independent tool.</span> {BRAND.name} is an
             independent tool and is not an official FamPay product. It is not affiliated with or
             endorsed by FamPay or any bank.
           </p>

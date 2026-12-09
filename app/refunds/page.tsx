@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/legal-page";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 
 export const metadata: Metadata = {
   title: "Refund Policy",
-  description: "When JH10C refunds an order and when it replaces it instead.",
+  description: `When ${BRAND.name} refunds an order and when it replaces it instead.`,
 };
 
 export default async function RefundsPage() {
   const settings = await getSiteSettings();
-  const contact = settings?.supportEmail || "support@jh10c.store";
+  const contact = settings?.supportEmail || BRAND.supportEmail;
 
   return (
     <LegalPage

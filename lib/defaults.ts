@@ -1,9 +1,10 @@
+import { BRAND } from "@/lib/brand";
 import type { SiteSettings } from "@/lib/types";
 
 /**
  * Runtime fallback settings.
  *
- * Strictly truthful defaults for the current UPI PAYGATE build:
+ * Strictly truthful defaults for the current JH10CPAY.ONLINE build:
  *   - No sample testimonials, baseline numbers, or fake announcement bars
  *   - No fake contact links or placeholder UPI IDs
  *   - Copy reflects what actually works today (test mode, signed webhooks,
@@ -11,8 +12,8 @@ import type { SiteSettings } from "@/lib/types";
  */
 export function defaultSettings(): Omit<SiteSettings, "updatedAt"> {
   return {
-    siteName: "UPI PAYGATE",
-    heroTitle: "UPI payment gateway built around forwarded FamPay receipts.",
+    siteName: BRAND.name,
+    heroTitle: BRAND.tagline.charAt(0).toUpperCase() + BRAND.tagline.slice(1) + ".",
     heroSubtitle:
       "Create a merchant account to get your forwarding inbox, API key, and webhook secret. Explore test mode today while automated FamPay email parsing is in active testing.",
     announcementBar: {
@@ -52,9 +53,9 @@ export function defaultSettings(): Omit<SiteSettings, "updatedAt"> {
     ],
     faqs: [
       {
-        question: "What is UPI PAYGATE?",
+        question: `What is ${BRAND.name}?`,
         answer:
-          "UPI PAYGATE is an independent payment-gateway tool for merchants. It pairs per-merchant forwarding addresses, API keys, and signed webhooks with FamPay receipt email parsing. It is not an official FamPay or bank product.",
+          `${BRAND.name} is an independent payment-gateway tool for merchants. It pairs per-merchant forwarding addresses, API keys, and signed webhooks with FamPay receipt email parsing. It is not an official FamPay or bank product.`,
       },
       {
         question: "What works right now in this build?",
@@ -67,9 +68,9 @@ export function defaultSettings(): Omit<SiteSettings, "updatedAt"> {
           "Every new merchant account starts in test mode. You can inspect your API key prefix, forwarding address, and webhook settings in the dashboard without handling real money.",
       },
       {
-        question: "Is UPI PAYGATE affiliated with FamPay or NPCI?",
+        question: `Is ${BRAND.name} affiliated with FamPay or NPCI?`,
         answer:
-          "No. UPI PAYGATE is an independent tool and is not an official FamPay product. It is not endorsed by or affiliated with FamPay or any bank.",
+          `No. ${BRAND.name} is an independent tool and is not an official FamPay product. It is not endorsed by or affiliated with FamPay or any bank.`,
       },
     ],
   };

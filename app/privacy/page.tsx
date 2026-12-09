@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/legal-page";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
-  description: "What data JH10C collects, why, and how long it is kept.",
+  description: `What data ${BRAND.name} collects, why, and how long it is kept.`,
 };
 
 export default async function PrivacyPage() {
   const settings = await getSiteSettings();
-  const contact = settings?.supportEmail || "support@jh10c.store";
+  const contact = settings?.supportEmail || BRAND.supportEmail;
 
   return (
     <LegalPage

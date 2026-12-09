@@ -1,5 +1,6 @@
 import { Section, SectionHeading } from "@/components/ui/section";
 import { FaqAccordion } from "@/components/sections/faq-accordion";
+import { BRAND } from "@/lib/brand";
 import type { Faq } from "@/lib/types";
 
 export function FaqSection({ faqs }: { faqs: Faq[] }) {
@@ -11,7 +12,7 @@ export function FaqSection({ faqs }: { faqs: Faq[] }) {
         <SectionHeading
           id="faq"
           eyebrow="FAQ"
-          title="Common questions about UPI PAYGATE."
+          title={`Common questions about ${BRAND.name}.`}
           lead="Answers describing what works in the current build and what is still in active testing."
         />
         <div className="min-w-0">

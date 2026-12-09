@@ -128,8 +128,8 @@ describe("Dashboard setup guide prompts, amount rules, English copy & progress",
       "https://gateway.example.com",
     );
     assert.equal(
-      resolvePublicBaseUrl({ forwardedProto: "https", host: "demo.vercel.app" }),
-      "https://demo.vercel.app",
+      resolvePublicBaseUrl({ forwardedProto: "https", host: "pay.jh10cpay.online" }),
+      "https://pay.jh10cpay.online",
     );
     assert.equal(resolvePublicBaseUrl({}), "http://localhost:3000");
   });

@@ -18,6 +18,7 @@ import { SiteFooter } from "@/components/layout/site-footer";
 import { SkipLink } from "@/components/ui/skip-link";
 import { DesignSwitcher } from "@/components/design/design-switcher";
 import { getSiteSettings } from "@/lib/data";
+import { BRAND } from "@/lib/brand";
 import { absoluteUrl } from "@/lib/utils";
 import { DEFAULT_DESIGN_ID, DESIGN_COOKIE_KEY, DESIGN_STORAGE_KEY } from "@/lib/designs";
 
@@ -78,40 +79,53 @@ const ibmPlexMono = IBM_Plex_Mono({
 
 export const revalidate = 60;
 
-const siteName = "UPI PAYGATE";
+const siteName = BRAND.name;
 
 export const metadata: Metadata = {
   metadataBase: new URL(absoluteUrl("/")),
   title: {
-    default: `${siteName} — UPI payment gateway built around FamPay receipts`,
-    template: `%s | ${siteName}`,
+    default: `${siteName} — ${BRAND.tagline}`,
+    template: `%s · ${siteName}`,
   },
-  description:
-    "Independent UPI payment gateway tooling with merchant accounts, test mode, signed webhooks, and FamPay receipt verification in active testing.",
-  applicationName: "UPI PAYGATE",
+  description: BRAND.description,
+  applicationName: siteName,
   keywords: [
-    "UPI PAYGATE",
+    BRAND.name,
+    BRAND.shortName,
+    BRAND.domain,
     "UPI payment gateway",
     "FamPay receipt verification",
     "merchant webhooks",
     "test mode",
   ],
-  authors: [{ name: "UPI PAYGATE" }],
-  creator: "UPI PAYGATE",
+  authors: [{ name: siteName }],
+  creator: siteName,
+  icons: {
+    icon: [{ url: BRAND.iconPath, type: "image/png" }],
+    shortcut: BRAND.iconPath,
+    apple: BRAND.iconPath,
+  },
   openGraph: {
     type: "website",
     locale: "en_IN",
     url: absoluteUrl("/"),
     siteName,
     title: `${siteName} — UPI payment gateway`,
-    description:
-      "Merchant accounts, signed webhooks, and FamPay receipt email verification (in testing).",
+    description: BRAND.description,
+    images: [
+      {
+        url: BRAND.logoPath,
+        width: BRAND.logoWidth,
+        height: BRAND.logoHeight,
+        alt: BRAND.logoAlt,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: `${siteName} — UPI payment gateway`,
-    description:
-      "Merchant accounts, signed webhooks, and FamPay receipt email verification (in testing).",
+    description: BRAND.description,
+    images: [BRAND.logoPath],
   },
   robots: {
     index: true,
@@ -207,11 +221,11 @@ export default async function RootLayout({
       <body className="min-h-dvh bg-ink text-fg antialiased">
         <SkipLink />
         <SiteChrome
-          siteName={settings?.siteName ?? "UPI PAYGATE"}
+          siteName={settings?.siteName ?? BRAND.name}
           announcement={settings?.announcementBar ?? null}
           footer={
             <SiteFooter
-              siteName={settings?.siteName ?? "UPI PAYGATE"}
+              siteName={settings?.siteName ?? BRAND.name}
               supportEmail={settings?.supportEmail ?? ""}
               whatsappLink={settings?.whatsappLink ?? ""}
               discordLink={settings?.discordLink ?? ""}

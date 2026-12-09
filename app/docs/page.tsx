@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BRAND } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "API Docs",
-  description: "API documentation for UPI PAYGATE Stage 1 & Stage 2 endpoints.",
+  description: `API documentation for ${BRAND.name} Stage 1 & Stage 2 endpoints.`,
 };
 
-const CREATE_ORDER_CURL = `curl -X POST https://your-domain.com/api/orders \\
+const CREATE_ORDER_CURL = `curl -X POST ${BRAND.productionUrl}/api/orders \\
   -H "Authorization: Bearer YOUR_MERCHANT_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -23,10 +24,10 @@ const CREATE_ORDER_RESPONSE = `{
   "amountPaise": 49900,
   "status": "pending",
   "expiresAt": "2026-12-08T13:15:00.000Z",
-  "checkoutUrl": "https://your-domain.com/pay/67a9f10b4c12ab0012345678"
+  "checkoutUrl": "${BRAND.productionUrl}/pay/67a9f10b4c12ab0012345678"
 }`;
 
-const GET_ORDER_CURL = `curl https://your-domain.com/api/orders/67a9f10b4c12ab0012345678 \\
+const GET_ORDER_CURL = `curl ${BRAND.productionUrl}/api/orders/67a9f10b4c12ab0012345678 \\
   -H "Authorization: Bearer YOUR_MERCHANT_API_KEY"`;
 
 const GET_ORDER_RESPONSE = `{
@@ -44,7 +45,7 @@ export default function DocsPage() {
       <div>
         <Badge tone="line">API Reference · Stage 2</Badge>
         <h1 className="mt-4 text-balance text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">
-          UPI PAYGATE API Documentation
+          {BRAND.name} API Documentation
         </h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-fg-muted">
           Authenticate server-to-server requests with{" "}
@@ -135,7 +136,7 @@ export default function DocsPage() {
 
       <div className="rounded-xl border border-line bg-ink-raised p-5">
         <p className="text-[13px] leading-relaxed text-fg-muted">
-          <strong className="font-medium text-fg">Independent tool notice:</strong> UPI PAYGATE is an
+          <strong className="font-medium text-fg">Independent tool notice:</strong> {BRAND.name} is an
           independent tool and is not an official FamPay product.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">

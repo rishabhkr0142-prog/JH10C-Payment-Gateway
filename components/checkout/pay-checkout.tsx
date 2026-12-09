@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Logo } from "@/components/ui/logo";
 import { Field, inputClass } from "@/components/admin/form-controls";
 import type { OrderStatus } from "@/lib/models/gateway-types";
 import { formatPaise } from "@/lib/money";
@@ -173,6 +174,13 @@ export function PayCheckout({
   return (
     <div className="mx-auto w-full max-w-lg px-4 py-8 sm:px-6 sm:py-12">
       <div className="card space-y-6 p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <Logo size="sm" asLink={false} priority />
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
+            Secure UPI
+          </span>
+        </div>
+
         {/* Header: business name, amount, reference & live status/timer */}
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
           <div className="min-w-0">

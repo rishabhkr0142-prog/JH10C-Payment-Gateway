@@ -1,3 +1,5 @@
+import { BRAND } from "../brand.ts";
+
 /**
  * Pure merchant setup guide helpers: base URL resolution, onboarding progress
  * calculation, API code snippets, and secret-free AI integration/deploy prompts.
@@ -234,10 +236,11 @@ def get_gateway_order_status(order_id: str):
 export function buildAiIntegrationPrompt(baseUrl: string): string {
   const cleanBase = resolvePublicBaseUrl({ envSiteUrl: baseUrl });
 
-  return `You are integrating UPI PAYGATE payments into my website repository.
+  // Note: UPI_PAYGATE_* merchant env var names are preserved intentionally for backwards compatibility.
+  return `You are integrating ${BRAND.name} payments into my website repository.
 First read my existing project files carefully, identify the framework, package manager, and database, and follow the project's existing conventions.
 
-REAL UPI PAYGATE API CONTRACT (use ONLY these verified endpoints and fields — do not invent any others):
+REAL ${BRAND.name} API CONTRACT (use ONLY these verified endpoints and fields — do not invent any others):
 - Base URL: ${cleanBase}
 - Auth header on merchant server calls: Authorization: Bearer <UPI_PAYGATE_API_KEY>
 - AMOUNT UNIT & DECIMALS RULE (CRITICAL):
@@ -297,7 +300,7 @@ TASKS TO IMPLEMENT IN MY PROJECT:
 }
 
 export function buildVpsDeployPrompt(): string {
-  return `Help me deploy my Node.js / Next.js website safely on a fresh Ubuntu VPS using production security best practices.
+  return `Help me deploy my Node.js / Next.js website safely on a fresh Ubuntu VPS using production security best practices (integrated with ${BRAND.name}).
 
 PLACEHOLDERS ONLY (do not hardcode real secrets anywhere — ask me where needed):
 - Domain: YOUR_DOMAIN

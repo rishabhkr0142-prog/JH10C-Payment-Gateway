@@ -10,6 +10,7 @@ import { SetupCodeTabs } from "@/components/merchant/setup-guide-snippets";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
+import { BRAND } from "@/lib/brand";
 import {
   forwardingAddress,
   isTotpEnabled,
@@ -46,7 +47,7 @@ export default async function DashboardSetupPage() {
         <DashboardPageHeader
           eyebrow="Onboarding A to Z"
           title="Setup guide"
-          description="Follow these step-by-step instructions to take your UPI PAYGATE merchant account from initial setup to live payments."
+          description={`Follow these step-by-step instructions to take your ${BRAND.name} merchant account from initial setup to live payments.`}
           stage="Guide"
         />
         <MerchantAccountRequired feature="setup guide" />
@@ -58,7 +59,9 @@ export default async function DashboardSetupPage() {
   const [totals, reqHeaders] = await Promise.all([merchantTotals(merchantId), headers()]);
 
   const baseUrl = resolvePublicBaseUrl({
-    envSiteUrl: process.env.NEXT_PUBLIC_SITE_URL,
+    envSiteUrl:
+      process.env.NEXT_PUBLIC_SITE_URL ??
+      (process.env.NODE_ENV === "production" ? BRAND.productionUrl : undefined),
     forwardedProto: reqHeaders.get("x-forwarded-proto"),
     host: reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host"),
   });
@@ -343,7 +346,7 @@ export default async function DashboardSetupPage() {
               Copy-paste AI prompt (website integration)
             </h2>
             <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Paste this prompt into your AI coding assistant to safely integrate UPI PAYGATE into your website.
+              Paste this prompt into your AI coding assistant to safely integrate {BRAND.name} into your website.
             </p>
           </div>
           <CopyButton value={aiIntegrationPrompt} label="Copy prompt" copiedLabel="Copied" />

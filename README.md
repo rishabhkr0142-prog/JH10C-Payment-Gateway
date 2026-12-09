@@ -1,4 +1,4 @@
-# UPI PAYGATE — multi-merchant UPI payment gateway
+# JH10CPAY.ONLINE — multi-merchant UPI payment gateway
 
 A Next.js 15 app with two halves:
 

@@ -31,7 +31,7 @@ export function AuthShell({
 
       <div className="mx-auto flex w-full max-w-md flex-col px-5 py-10 sm:py-14">
         <div className="flex flex-col items-center text-center">
-          <Logo />
+          <Logo size="lg" priority />
           <Badge tone="line" className="mt-5">
             {eyebrow}
           </Badge>

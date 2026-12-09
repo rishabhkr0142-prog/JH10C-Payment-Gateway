@@ -8,6 +8,7 @@ import { TestimonialsSection } from "@/components/sections/testimonials";
 import { FaqSection } from "@/components/sections/faq-section";
 import { SupportSection } from "@/components/sections/support-section";
 import { getApprovedReviews, getSiteSettings, getSiteStats } from "@/lib/data";
+import { BRAND } from "@/lib/brand";
 import { defaultSettings } from "@/lib/defaults";
 import { absoluteUrl } from "@/lib/utils";
 import { SITE_URL } from "@/lib/site";
@@ -27,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const settings = (await getSiteSettings()) ?? defaultSettings();
 
   return {
-    title: `${settings.siteName} — UPI payment gateway built around FamPay receipts`,
+    title: `${settings.siteName} — ${BRAND.tagline}`,
     description: settings.heroSubtitle.slice(0, 158),
     alternates: { canonical: "/" },
     openGraph: {
@@ -35,6 +36,14 @@ export async function generateMetadata(): Promise<Metadata> {
       description: settings.heroSubtitle.slice(0, 200),
       url: absoluteUrl("/"),
       type: "website",
+      images: [
+        {
+          url: BRAND.logoPath,
+          width: BRAND.logoWidth,
+          height: BRAND.logoHeight,
+          alt: BRAND.logoAlt,
+        },
+      ],
     },
   };
 }
@@ -96,6 +105,7 @@ function buildStructuredData(settings: {
         "@id": `${SITE_URL}/#organization`,
         name: settings.siteName,
         url: SITE_URL,
+        logo: absoluteUrl(BRAND.logoPath),
         email: settings.supportEmail || undefined,
         sameAs: settings.whatsappLink ? [settings.whatsappLink] : undefined,
       },

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { DesignsGallery } from "@/components/design/designs-gallery";
+import { BRAND } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "Design Studio · 5 Themes",
   description:
-    "Explore the original Monochrome theme alongside 4 new color, typography, and layout designs for JH10C.",
+    `Explore the original Monochrome theme alongside 4 new color, typography, and layout designs for ${BRAND.name}.`,
 };
 
 export default function DesignsPage() {

@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal/legal-page";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The terms that apply when you buy from JH10C.",
+  description: `The terms that apply when using ${BRAND.name}.`,
 };
 
 export default async function TermsPage() {
   const settings = await getSiteSettings();
-  const contact = settings?.supportEmail || "support@jh10c.store";
+  const contact = settings?.supportEmail || BRAND.supportEmail;
 
   return (
     <LegalPage

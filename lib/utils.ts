@@ -1,3 +1,5 @@
+import { SITE_URL } from "@/lib/site";
+
 /** Small, dependency-free helpers shared by server and client code. */
 
 /** Join conditional class names. */
@@ -56,6 +58,5 @@ export function safeHref(value: string): string {
 }
 
 export function absoluteUrl(pathname: string): string {
-  const base = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
-  return `${base}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
+  return `${SITE_URL}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
 }

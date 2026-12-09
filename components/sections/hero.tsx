@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, LiveDot } from "@/components/ui/badge";
 import { Reveal } from "@/components/ui/reveal";
 import { ArrowRightIcon, CheckIcon } from "@/components/ui/icons";
+import { BRAND } from "@/lib/brand";
 
 /**
  * Hero.
@@ -31,7 +32,7 @@ export function Hero({
             <Reveal>
               <Badge tone="line" className="gap-2">
                 <LiveDot />
-                UPI PAYGATE · Merchant Test Mode Live
+                {BRAND.name} · Merchant Test Mode Live
               </Badge>
             </Reveal>
 

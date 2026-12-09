@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Collection, Db } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import { BRAND, normalizeLegacyBrandText } from "@/lib/brand";
 import type { Faq, Feature, SiteSettings } from "@/lib/types";
 
 /**
@@ -73,11 +74,14 @@ export function normaliseFeatures(value: unknown): Feature[] {
     .filter((item) => item.title.length > 0);
 }
 
-/** Strips Mongo-only fields so the value can be passed to client components. */
+/** Strips Mongo-only fields and normalizes legacy brand strings cleanly. */
 export function toSiteSettings(document: SiteSettingsDocument | null): SiteSettings | null {
   if (!document) return null;
+  const rawName = (document.siteName ?? "").trim();
+  const normalizedSiteName =
+    !rawName || /^UPI\s+PAYGATE$/i.test(rawName) ? BRAND.name : rawName;
   return {
-    siteName: document.siteName,
+    siteName: normalizedSiteName,
     heroTitle: document.heroTitle,
     heroSubtitle: document.heroSubtitle,
     announcementBar: {
@@ -90,7 +94,10 @@ export function toSiteSettings(document: SiteSettingsDocument | null): SiteSetti
     supportEmail: document.supportEmail ?? "",
     upiId: document.upiId ?? "",
     features: normaliseFeatures(document.features),
-    faqs: normaliseFaqs(document.faqs),
+    faqs: normaliseFaqs(document.faqs).map((item) => ({
+      question: normalizeLegacyBrandText(item.question),
+      answer: normalizeLegacyBrandText(item.answer),
+    })),
     updatedAt: document.updatedAt,
   };
 }

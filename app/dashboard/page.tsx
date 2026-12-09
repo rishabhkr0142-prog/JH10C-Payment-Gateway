@@ -17,6 +17,7 @@ import {
   toMerchantView,
 } from "@/lib/models/merchants";
 import { getAuthSession } from "@/lib/auth/guard";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
 import { discordAvatarUrl } from "@/lib/auth/token";
@@ -255,7 +256,7 @@ export default async function DashboardPage() {
       </div>
 
       <p className="rounded-xl border border-line bg-ink-raised p-4 text-[12px] leading-relaxed text-fg-subtle">
-        <strong className="font-medium text-fg-muted">Disclaimer:</strong> UPI PAYGATE is an
+        <strong className="font-medium text-fg-muted">Disclaimer:</strong> {BRAND.name} is an
         independent tool and is not an official FamPay product. Payment matching relies on forwarded
         receipt emails and DKIM signatures — a convenience layer, not a bank-grade guarantee.
       </p>

@@ -1,44 +1,79 @@
+import Image from "next/image";
+import Link from "next/link";
+import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
+const SIZE_CLASSES = {
+  sm: "h-6 w-auto",
+  md: "h-7 w-auto sm:h-8",
+  lg: "h-10 w-auto sm:h-11",
+} as const;
+
+const WRAPPER_CLASSES = {
+  sm: "px-1.5 py-0.5 rounded-md",
+  md: "px-2 py-1 rounded-lg",
+  lg: "px-2.5 py-1.5 rounded-xl",
+} as const;
+
 /**
- * Full wordmark: a bordered square glyph + monospace "JH10C".
- * The glyph is pure CSS so there is no image request above the fold.
+ * Brand wordmark rendered using `next/image`.
+ *
+ * The logo artwork itself already includes the full wordmark, so no duplicate
+ * text is placed alongside the image.
  */
 export function Logo({
-  siteName = "JH10C",
+  siteName = BRAND.name,
   className,
   href = "/",
+  size = "md",
+  asLink = true,
+  priority = false,
 }: {
   siteName?: string;
   className?: string;
   href?: string;
+  size?: keyof typeof SIZE_CLASSES;
+  asLink?: boolean;
+  priority?: boolean;
 }) {
+  const label = siteName.trim() || BRAND.name;
+
+  const badge = (
+    <span
+      className={cn(
+        "inline-flex items-center justify-center overflow-hidden border border-line bg-black transition-opacity duration-200 group-hover:opacity-90",
+        WRAPPER_CLASSES[size],
+      )}
+    >
+      <Image
+        src={BRAND.logoPath}
+        alt={BRAND.logoAlt}
+        width={BRAND.logoWidth}
+        height={BRAND.logoHeight}
+        priority={priority}
+        className={cn("block object-contain", SIZE_CLASSES[size])}
+      />
+    </span>
+  );
+
+  if (!asLink) {
+    return (
+      <span className={cn("inline-flex items-center", className)} aria-label={label}>
+        {badge}
+      </span>
+    );
+  }
+
   return (
-    <a
+    <Link
       href={href}
       className={cn(
-        "group inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-offset-4",
+        "group inline-flex items-center rounded-lg focus-visible:outline-offset-4",
         className,
       )}
-      aria-label={`${siteName} — home`}
+      aria-label={`${label} — home`}
     >
-      <span
-        aria-hidden="true"
-        className="ds-btn grid h-7 w-7 place-items-center border border-line-strong bg-accent text-on-accent transition-colors duration-300 group-hover:bg-accent-hover"
-      >
-        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
-          <path
-            d="M4 4v5.5a2.5 2.5 0 0 0 5 0V4"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="square"
-          />
-          <path d="M11.5 4v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
-        </svg>
-      </span>
-      <span className="font-mono text-[15px] font-medium tracking-[-0.02em] text-fg">
-        {siteName}
-      </span>
-    </a>
+      {badge}
+    </Link>
   );
 }

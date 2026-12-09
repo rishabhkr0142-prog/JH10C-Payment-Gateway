@@ -82,7 +82,7 @@ export default async function LoginPage({
 
       <div className="mx-auto flex w-full max-w-md flex-col px-5 py-14 sm:py-20">
         <div className="flex flex-col items-center text-center">
-          <Logo />
+          <Logo size="lg" priority />
           <Badge tone="line" className="mt-5 border-white/20 bg-white/[0.04] text-neutral-300">
             Discord Authentication
           </Badge>

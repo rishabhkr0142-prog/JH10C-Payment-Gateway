@@ -8,6 +8,7 @@ import { MerchantStatusCard } from "@/components/merchant/merchant-status-card";
 import { Button } from "@/components/ui/button";
 import { DiscordIcon } from "@/components/ui/icons";
 import { getAuthSession } from "@/lib/auth/guard";
+import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
 import {
   findMerchantByDiscordId,
@@ -24,7 +25,7 @@ import {
  */
 export const metadata: Metadata = {
   title: "Request merchant access",
-  description: "Apply for a UPI PAYGATE merchant account linked to your Discord identity.",
+  description: `Apply for a ${BRAND.name} merchant account linked to your Discord identity.`,
   robots: { index: false, follow: false },
 };
 
