@@ -63,15 +63,76 @@ async function maybeRenewMerchantCookie(
   });
 }
 
+function applyDenyFramingHeaders(response: NextResponse): NextResponse {
+  response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  response.headers.set("X-Frame-Options", "DENY");
+  return response;
+}
+
 /**
  * Edge gates:
  *
+ *   /pay/*        -> dynamic per-merchant CSP frame-ancestors on ?embed=1; frame-ancestors 'none' otherwise
  *   /admin/*      -> valid Discord session with role === "admin" -> /login
  *   /dashboard/*  -> valid Discord session OR merchant session   -> /login
  *   /merchant-login, /signup -> bounce signed-in merchants to /dashboard
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // --------------------------------------------------- checkout framing headers
+  if (pathname.startsWith("/pay/")) {
+    const orderId = pathname.slice("/pay/".length).split("/")[0]?.trim() ?? "";
+    const isEmbed = request.nextUrl.searchParams.get("embed") === "1";
+
+    if (!isEmbed || !orderId) {
+      return applyDenyFramingHeaders(NextResponse.next());
+    }
+
+    try {
+      const policyUrl = new URL(`/api/pay/${encodeURIComponent(orderId)}/embed-policy`, request.url);
+      const requestedOrigin = request.nextUrl.searchParams.get("origin");
+      if (requestedOrigin) {
+        policyUrl.searchParams.set("origin", requestedOrigin);
+      }
+
+      const policyHeaders = new Headers();
+      const referer = request.headers.get("referer");
+      if (referer) policyHeaders.set("x-embed-referer", referer);
+
+      const res = await fetch(policyUrl, {
+        headers: policyHeaders,
+        cache: "no-store",
+        signal: AbortSignal.timeout(2500),
+      });
+
+      if (!res.ok) {
+        return applyDenyFramingHeaders(NextResponse.next());
+      }
+
+      const data = (await res.json()) as {
+        embedAllowed?: boolean;
+        cspHeader?: string;
+        xFrameOptionsHeader?: string | null;
+      };
+
+      const response = NextResponse.next();
+      if (data.embedAllowed && data.cspHeader) {
+        response.headers.set("Content-Security-Policy", data.cspHeader);
+        if (data.xFrameOptionsHeader) {
+          response.headers.set("X-Frame-Options", data.xFrameOptionsHeader);
+        } else {
+          response.headers.delete("X-Frame-Options");
+        }
+        return response;
+      }
+
+      return applyDenyFramingHeaders(response);
+    } catch {
+      // Fail closed if policy resolution errors or times out.
+      return applyDenyFramingHeaders(NextResponse.next());
+    }
+  }
 
   // ---------------------------------------------------------------- admin area
   // Edge middleware enforces an authenticated Discord session; `app/admin/layout.tsx`
@@ -130,5 +191,13 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin", "/admin/:path*", "/dashboard", "/dashboard/:path*", "/merchant-login", "/signup"],
+  matcher: [
+    "/pay/:path*",
+    "/admin",
+    "/admin/:path*",
+    "/dashboard",
+    "/dashboard/:path*",
+    "/merchant-login",
+    "/signup",
+  ],
 };

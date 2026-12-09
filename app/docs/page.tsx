@@ -112,12 +112,12 @@ export default function DocsPage() {
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent-fg">
             Live now · Stages 1–2
           </p>
-          <h2 className="mt-2 text-base font-semibold text-fg">Merchant console &amp; checkout</h2>
+          <h2 className="mt-2 text-base font-semibold text-fg">Merchant console &amp; popup checkout</h2>
           <ul className="mt-3 space-y-2 text-[13px] leading-relaxed text-fg-muted">
             <li>• <code className="font-mono text-fg">POST /api/merchant/signup</code> — request merchant access (admin approved)</li>
             <li>• <code className="font-mono text-fg">POST /api/merchant/api-key</code> — rotate Bearer API key</li>
-            <li>• <code className="font-mono text-fg">PATCH /api/merchant/settings</code> — configure HTTPS webhook URL</li>
-            <li>• Hosted checkout at <code className="font-mono text-fg">/pay/[orderId]</code> with QR, deep link, and UTR submission</li>
+            <li>• <code className="font-mono text-fg">PATCH /api/merchant/settings</code> — configure webhook URL, store name &amp; allowed embed domains</li>
+            <li>• Popup checkout via <code className="font-mono text-fg">{BRAND.productionUrl}/checkout.js</code> (<code className="font-mono text-fg">JH10CPay.open</code>) or hosted <code className="font-mono text-fg">/pay/[orderId]</code></li>
           </ul>
         </div>
 

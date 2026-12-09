@@ -1,17 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/logo";
 import { Field, inputClass } from "@/components/admin/form-controls";
+import { BRAND } from "@/lib/brand";
+import {
+  buildCheckoutPostMessage,
+  type CheckoutMessageType,
+} from "@/lib/checkout/display";
 import type { OrderStatus } from "@/lib/models/gateway-types";
 import { formatPaise } from "@/lib/money";
 
 export interface CheckoutOrderProps {
   orderId: string;
   externalOrderId: string;
-  businessName: string;
+  storeName: string;
+  description: string;
   amountPaise: number;
   initialStatus: OrderStatus;
   expiresAt: string;
@@ -19,8 +25,10 @@ export interface CheckoutOrderProps {
   upiLink: string;
   qrDataUrl: string;
   initialHasUtr: boolean;
-  customerNote: string;
   returnUrl: string | null;
+  isEmbed: boolean;
+  validatedParentOrigin: string | null;
+  supportEmail: string;
 }
 
 const UTR_RE = /^\d{12}$/;
@@ -36,15 +44,18 @@ function formatTimer(totalSeconds: number): string {
 export function PayCheckout({
   orderId,
   externalOrderId,
-  businessName,
+  storeName,
+  description,
   amountPaise,
   initialStatus,
   initialSecondsLeft,
   upiLink,
   qrDataUrl,
   initialHasUtr,
-  customerNote,
   returnUrl,
+  isEmbed,
+  validatedParentOrigin,
+  supportEmail,
 }: CheckoutOrderProps) {
   const [status, setStatus] = useState<OrderStatus>(initialStatus);
   const [secondsLeft, setSecondsLeft] = useState<number>(initialSecondsLeft);
@@ -55,6 +66,44 @@ export function PayCheckout({
   const [utrSuccessMessage, setUtrSuccessMessage] = useState<string | null>(
     initialHasUtr ? "UTR received. Waiting for payment confirmation." : null,
   );
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+
+  const sentTerminalRef = useRef<OrderStatus | null>(null);
+
+  const postToParent = useCallback(
+    (type: CheckoutMessageType) => {
+      if (!isEmbed || !validatedParentOrigin) return;
+      if (typeof window === "undefined" || window.parent === window) return;
+      // Strict origin-scoped postMessage handshake (never "*").
+      window.parent.postMessage(
+        buildCheckoutPostMessage(type, orderId),
+        validatedParentOrigin,
+      );
+    },
+    [isEmbed, validatedParentOrigin, orderId],
+  );
+
+  // Notify parent iframe host once when payment reaches a terminal state.
+  useEffect(() => {
+    if (!isEmbed || !validatedParentOrigin) return;
+    if (status === "paid" && sentTerminalRef.current !== "paid") {
+      sentTerminalRef.current = "paid";
+      postToParent("success");
+    } else if (status === "expired" && sentTerminalRef.current !== "expired") {
+      sentTerminalRef.current = "expired";
+      postToParent("expired");
+    }
+  }, [isEmbed, validatedParentOrigin, status, postToParent]);
+
+  // On standalone full-page checkout (mobile redirect flow), return to the merchant's
+  // returnUrl cleanly after payment confirmation while keeping a manual fallback link.
+  useEffect(() => {
+    if (isEmbed || status !== "paid" || !returnUrl) return;
+    const timer = setTimeout(() => {
+      window.location.assign(returnUrl);
+    }, 2200);
+    return () => clearTimeout(timer);
+  }, [isEmbed, status, returnUrl]);
 
   const pollStatus = useCallback(async () => {
     try {
@@ -77,7 +126,6 @@ export function PayCheckout({
     }
   }, [orderId]);
 
-  // Local 1s countdown synced from server `secondsLeft`
   useEffect(() => {
     if (status !== "pending") return;
     const tick = setInterval(() => {
@@ -86,14 +134,12 @@ export function PayCheckout({
     return () => clearInterval(tick);
   }, [status]);
 
-  // Trigger an immediate server expiry check when countdown reaches 0
   useEffect(() => {
     if (status === "pending" && secondsLeft === 0) {
       void pollStatus();
     }
   }, [status, secondsLeft, pollStatus]);
 
-  // 4s status polling paused when browser tab is hidden, stopped when status !== "pending"
   useEffect(() => {
     if (status !== "pending") return;
 
@@ -171,50 +217,103 @@ export function PayCheckout({
     }
   }
 
+  function handleEmbedCloseClick() {
+    if (status !== "pending") {
+      postToParent("closed");
+      return;
+    }
+    setConfirmCloseOpen(true);
+  }
+
   return (
-    <div className="mx-auto w-full max-w-lg px-4 py-8 sm:px-6 sm:py-12">
-      <div className="card space-y-6 p-5 sm:p-6">
-        <div className="flex items-center justify-between gap-2">
-          <Logo size="sm" asLink={false} priority />
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
-            Secure UPI
-          </span>
-        </div>
-
-        {/* Header: business name, amount, reference & live status/timer */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
-          <div className="min-w-0">
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
-              UPI Checkout
-            </p>
-            <h1 className="mt-1 truncate text-xl font-semibold tracking-[-0.025em] text-fg sm:text-2xl">
-              {businessName}
+    <main
+      className={
+        isEmbed
+          ? "w-full bg-ink text-fg"
+          : "mx-auto flex min-h-dvh w-full max-w-[440px] flex-col justify-center bg-ink px-4 py-6 text-fg"
+      }
+    >
+      <div
+        className={
+          isEmbed
+            ? "space-y-5 bg-ink-raised p-4 sm:p-5"
+            : "card space-y-5 p-5 shadow-2xl"
+        }
+      >
+        {/* Merchant identity & amount header */}
+        <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[18px] font-semibold tracking-[-0.025em] text-fg sm:text-[20px]">
+              {storeName}
             </h1>
-            <p className="mt-0.5 break-all font-mono text-[11.5px] text-fg-subtle">
-              Ref: {externalOrderId}
-            </p>
+            <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{description}</p>
           </div>
 
-          <div className="text-right">
-            <p className="text-2xl font-semibold tabular-nums tracking-tight text-fg">
-              {formatPaise(amountPaise)}
-            </p>
-            {status === "pending" ? (
-              <Badge tone="line" className="mt-1 tabular-nums">
-                Expires in {formatTimer(secondsLeft)}
-              </Badge>
-            ) : (
-              <Badge tone={status === "paid" ? "solid" : "line"} className="mt-1 capitalize">
-                {status}
-              </Badge>
-            )}
-          </div>
-        </div>
+          <div className="flex shrink-0 items-start gap-2.5">
+            <div className="text-right">
+              <p className="text-[20px] font-semibold tabular-nums tracking-tight text-fg sm:text-[22px]">
+                {formatPaise(amountPaise)}
+              </p>
+              {status === "pending" ? (
+                <Badge tone="line" className="mt-1 tabular-nums">
+                  Expires in {formatTimer(secondsLeft)}
+                </Badge>
+              ) : (
+                <Badge tone={status === "paid" ? "solid" : "line"} className="mt-1 capitalize">
+                  {status}
+                </Badge>
+              )}
+            </div>
 
-        {customerNote ? (
-          <p className="ds-input border border-line bg-surface px-3 py-2 text-[12.5px] text-fg-muted">
-            {customerNote}
-          </p>
+            {isEmbed ? (
+              <button
+                type="button"
+                onClick={handleEmbedCloseClick}
+                aria-label="Close payment window"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-fg-muted transition-colors hover:border-line-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        {/* Close confirmation prompt inside embed iframe */}
+        {isEmbed && confirmCloseOpen ? (
+          <div
+            role="alertdialog"
+            aria-label="Confirm close payment"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line-strong bg-surface px-3.5 py-2.5"
+          >
+            <span className="text-[12.5px] font-medium text-fg">Close payment?</span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setConfirmCloseOpen(false)}
+              >
+                Continue paying
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={() => postToParent("closed")}
+              >
+                Yes, close
+              </Button>
+            </div>
+          </div>
         ) : null}
 
         {/* PAID STATE */}
@@ -235,10 +334,11 @@ export function PayCheckout({
             <div>
               <h2 className="text-lg font-semibold text-success">Payment received</h2>
               <p className="mt-1 text-[13px] text-fg-muted">
-                Your payment for order {externalOrderId} has been confirmed.
+                Payment confirmed for {description}.
+                {!isEmbed && returnUrl ? " Returning to store…" : ""}
               </p>
             </div>
-            {returnUrl ? (
+            {!isEmbed && returnUrl ? (
               <div className="pt-1">
                 <a
                   href={returnUrl}
@@ -270,10 +370,10 @@ export function PayCheckout({
             <div>
               <h2 className="text-lg font-semibold text-danger">Order expired, do not pay</h2>
               <p className="mt-1 text-[13px] text-fg-muted">
-                This checkout window has closed. Request a fresh payment link from the merchant.
+                This checkout window for {externalOrderId} has closed. Request a fresh payment from the store.
               </p>
             </div>
-            {returnUrl ? (
+            {!isEmbed && returnUrl ? (
               <div className="pt-1">
                 <a
                   href={returnUrl}
@@ -289,15 +389,15 @@ export function PayCheckout({
         {/* PENDING STATE: QR + UPI App button + 3 steps + UTR / waiting spinner */}
         {status === "pending" ? (
           <>
-            <div className="flex flex-col items-center gap-4">
+            <div className="flex flex-col items-center gap-3.5">
               <div className="qr-surface shadow-sm">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={qrDataUrl}
-                  alt={`UPI QR code to pay ${formatPaise(amountPaise)} to ${businessName}`}
-                  width={220}
-                  height={220}
-                  className="h-[220px] w-[220px] block"
+                  alt={`UPI QR code to pay ${formatPaise(amountPaise)} to ${storeName}`}
+                  width={200}
+                  height={200}
+                  className="block h-[200px] w-[200px]"
                 />
               </div>
 
@@ -309,7 +409,7 @@ export function PayCheckout({
               </a>
             </div>
 
-            <ol className="space-y-1.5 rounded-xl border border-line bg-surface p-3.5 text-[12.5px] leading-relaxed text-fg-muted">
+            <ol className="space-y-1 rounded-xl border border-line bg-surface p-3 text-[12px] leading-relaxed text-fg-muted">
               <li>1) Pay exact amount ({formatPaise(amountPaise)})</li>
               <li>2) Copy the 12-digit UTR / reference number from your UPI app</li>
               <li>3) Paste it below and press Submit</li>
@@ -319,7 +419,7 @@ export function PayCheckout({
               <div
                 role="status"
                 aria-live="polite"
-                className="flex items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft p-4"
+                className="flex items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5"
               >
                 <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
                   <svg
@@ -335,7 +435,7 @@ export function PayCheckout({
                   </span>
                 </span>
                 <div>
-                  <p className="text-[13.5px] font-medium text-fg">Waiting for confirmation</p>
+                  <p className="text-[13px] font-medium text-fg">Waiting for confirmation</p>
                   <p className="text-[12px] text-fg-muted">
                     {utrSuccessMessage ?? "UTR received. Waiting for payment confirmation."}
                   </p>
@@ -389,10 +489,22 @@ export function PayCheckout({
           </>
         ) : null}
 
-        <p className="border-t border-line pt-3 text-center text-[11.5px] leading-relaxed text-fg-subtle">
-          Pay the exact amount shown. A different amount will not be matched. Unofficial gateway, not affiliated with FamPay.
-        </p>
+        {/* Payer safety note, support line, and Secured by footer */}
+        <footer className="space-y-2.5 border-t border-line pt-3 text-center">
+          <p className="text-[11px] leading-relaxed text-fg-subtle">
+            Pay the exact amount shown. A different amount will not match automatically.
+          </p>
+          <p className="text-[11px] text-fg-muted">
+            {supportEmail
+              ? `Support: ${supportEmail}`
+              : "Need help? Contact the store support team."}
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-0.5 text-[11px] font-medium text-fg-subtle">
+            <span>Secured by {BRAND.name}</span>
+            <Logo size="sm" asLink={false} />
+          </div>
+        </footer>
       </div>
-    </div>
+    </main>
   );
 }

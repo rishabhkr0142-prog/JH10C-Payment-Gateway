@@ -1,18 +1,25 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { PayCheckout } from "@/components/checkout/pay-checkout";
+import {
+  formatCheckoutDescription,
+  sanitizeCheckoutStoreName,
+} from "@/lib/checkout/display";
+import { buildCheckoutFramingPolicy } from "@/lib/checkout/embed-policy";
+import { getSiteSettings } from "@/lib/data";
 import { findMerchantById } from "@/lib/models/merchants";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
 import { paiseToUpiAmount } from "@/lib/money";
 import { validateSafeReturnUrl } from "@/lib/validation-gateway";
 
 /**
- * /pay/[orderId] — Hosted UPI checkout page (Stage 2).
+ * /pay/[orderId] — Clean payer-only UPI checkout page (hosted + `?embed=1`).
  *
- * Uses `upiIdSnapshot` captured at order creation time, generates the UPI QR
- * server-side with `qrcode`, and delegates live countdown, UTR submission, and
- * visibility-aware 4s polling to `PayCheckout`.
+ * Uses `upiIdSnapshot` captured at order creation time, strips all marketing chrome,
+ * never displays "OWNER", and refuses iframe embedding unless the merchant explicitly
+ * authorized the parent origin in `allowedOrigins`.
  */
 
 export const metadata: Metadata = {
@@ -24,10 +31,16 @@ export const dynamic = "force-dynamic";
 
 export default async function PayPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orderId: string }>;
+  searchParams: Promise<{ embed?: string; origin?: string }>;
 }) {
-  const { orderId } = await params;
+  const [{ orderId }, sp, reqHeaders] = await Promise.all([
+    params,
+    searchParams,
+    headers(),
+  ]);
 
   const existing = await findOrderById(orderId);
   if (!existing) {
@@ -35,27 +48,65 @@ export default async function PayPage({
   }
 
   const order = await expireOrderIfDue(existing);
+  const [merchant, siteSettings] = await Promise.all([
+    findMerchantById(order.merchantId),
+    getSiteSettings(),
+  ]);
 
-  const merchant = order.merchantNameSnapshot
-    ? null
-    : await findMerchantById(order.merchantId);
+  const isEmbed = sp.embed === "1";
+  const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host");
+  const proto =
+    reqHeaders.get("x-forwarded-proto") ??
+    (host && (host.startsWith("localhost") || host.startsWith("127.0.0.1")) ? "http" : "https");
+  const selfOrigin =
+    process.env.NEXT_PUBLIC_SITE_URL || (host ? `${proto}://${host}` : null);
 
-  const businessName =
-    order.merchantNameSnapshot ||
-    merchant?.businessName ||
-    merchant?.branding?.name ||
-    "Merchant";
+  const framing = buildCheckoutFramingPolicy({
+    isEmbed,
+    allowedOrigins: merchant?.allowedOrigins ?? [],
+    requestedParentOrigin: typeof sp.origin === "string" ? sp.origin : null,
+    refererHeader: reqHeaders.get("referer"),
+    selfOrigin,
+  });
+
+  // Never render embeddable checkout content when embed is refused.
+  if (isEmbed && !framing.embedAllowed) {
+    return (
+      <main className="flex min-h-[260px] items-center justify-center bg-ink p-6 text-center text-fg">
+        <div className="max-w-sm space-y-2 rounded-xl border border-line bg-ink-raised p-5">
+          <p className="text-[14px] font-semibold text-fg">Embedding unavailable</p>
+          <p className="text-[12.5px] leading-relaxed text-fg-muted">
+            This merchant has not enabled popup checkout embedding for this website origin.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const storeName = sanitizeCheckoutStoreName(
+    [
+      merchant?.branding?.name,
+      merchant?.businessName,
+      order.merchantNameSnapshot,
+      merchant?.discordUsername,
+    ],
+    "Verified Store",
+  );
+  const description = formatCheckoutDescription(
+    order.externalOrderId,
+    order.customerNote,
+  );
 
   const upiId = order.upiIdSnapshot || merchant?.upiId || "";
   const amountFormatted = paiseToUpiAmount(order.amountPaise);
   const upiLink = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-    businessName,
+    storeName,
   )}&am=${amountFormatted}&cu=INR&tn=${encodeURIComponent(order.externalOrderId)}`;
 
   const qrDataUrl =
     order.status === "pending" && upiId
       ? await QRCode.toDataURL(upiLink, {
-          width: 240,
+          width: 220,
           margin: 2,
           color: { dark: "#000000", light: "#ffffff" },
           errorCorrectionLevel: "M",
@@ -74,7 +125,8 @@ export default async function PayPage({
     <PayCheckout
       orderId={order._id.toString()}
       externalOrderId={order.externalOrderId}
-      businessName={businessName}
+      storeName={storeName}
+      description={description}
       amountPaise={order.amountPaise}
       initialStatus={order.status}
       expiresAt={order.expiresAt}
@@ -82,8 +134,10 @@ export default async function PayPage({
       upiLink={upiLink}
       qrDataUrl={qrDataUrl}
       initialHasUtr={Boolean(order.submittedUtr)}
-      customerNote={order.customerNote ?? ""}
       returnUrl={safeReturnUrl}
+      isEmbed={isEmbed}
+      validatedParentOrigin={framing.validatedParentOrigin}
+      supportEmail={siteSettings?.supportEmail ?? ""}
     />
   );
 }

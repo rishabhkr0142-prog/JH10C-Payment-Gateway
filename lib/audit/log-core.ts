@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = [
   "2fa.locked",
   "api_key.regenerated",
   "webhook.updated",
+  "allowed_domains.updated",
+  "store_profile.updated",
   "upi.changed",
   "upi.change_requested",
   "upi.failed_auth",
@@ -66,6 +68,8 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "2fa.locked": { label: "Two-factor authentication locked", group: "security" },
   "api_key.regenerated": { label: "API key regenerated", group: "security" },
   "webhook.updated": { label: "Webhook URL updated", group: "security" },
+  "allowed_domains.updated": { label: "Allowed website domains updated", group: "security" },
+  "store_profile.updated": { label: "Store display settings updated", group: "security" },
   "upi.changed": { label: "UPI ID updated", group: "security" },
   "upi.change_requested": { label: "UPI ID change requested", group: "security" },
   "upi.failed_auth": { label: "UPI ID update authentication failed", group: "security" },
@@ -161,6 +165,7 @@ export const ALLOWED_META_KEYS = new Set<string>([
   "nextStatus",
   "cleared",
   "rotated",
+  "count",
 ]);
 
 const FORBIDDEN_SECRET_PATTERNS = [

@@ -13,10 +13,14 @@ export function isConsolePath(pathname: string | null): boolean {
   );
 }
 
+export function isChromelessPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return isConsolePath(pathname) || pathname === "/pay" || pathname.startsWith("/pay/");
+}
+
 /**
  * Renders the public marketing header/footer on public routes, and steps out
- * cleanly on `/dashboard/*` and `/admin/*` where `ConsoleShell` renders the
- * slim top bar and left sidebar.
+ * cleanly on `/dashboard/*`, `/admin/*`, and payer `/pay/*` routes.
  */
 export function SiteChrome({
   siteName,
@@ -31,7 +35,7 @@ export function SiteChrome({
 }) {
   const pathname = usePathname();
 
-  if (isConsolePath(pathname)) {
+  if (isChromelessPath(pathname)) {
     return <>{children}</>;
   }
 

@@ -286,9 +286,17 @@ export default async function DashboardSetupPage() {
         </header>
 
         <div className="ds-input overflow-x-auto border border-line bg-surface px-3.5 py-3 font-mono text-[11.5px] leading-relaxed text-fg">
-          [Customer Clicks Pay] ──&gt; [Your Server: POST /api/orders (Bearer Key)] ──&gt; [Redirect to checkoutUrl (/pay/id)]
+          [Customer Clicks Pay] ──&gt; [Your Server: POST /api/orders (amountPaise)] ──&gt; [Browser: JH10CPay.open({"{ checkoutUrl }"})]
           <br />
-          &nbsp;&nbsp;──&gt; [Customer Pays Exact Amount + Submits UTR] ──&gt; [Return URL] ──&gt; [Your Server: GET /api/orders/id === &quot;paid&quot; &amp; exact amountPaise]
+          &nbsp;&nbsp;──&gt; [Desktop Modal / Mobile UPI App + returnUrl] ──&gt; [onSuccess -&gt; Your Server: GET /api/orders/id === &quot;paid&quot; &amp; exact amountPaise]
+        </div>
+
+        <div className="rounded-lg border border-accent/40 bg-accent-soft p-3.5 text-[12.5px] leading-relaxed text-fg">
+          <strong className="font-semibold">Required before using popup checkout:</strong> Add your website&apos;s exact origin (for example <code className="font-mono">https://your-store.com</code> or <code className="font-mono">http://localhost:3000</code> for dev) under{" "}
+          <Link href="/dashboard/settings" className="text-accent-fg underline underline-offset-4">
+            Settings &gt; Allowed website domains
+          </Link>
+          . Otherwise, browsers block the embedded checkout frame automatically.
         </div>
 
         <div className="grid gap-3 text-[12px] text-fg-muted sm:grid-cols-2">
@@ -329,9 +337,10 @@ export default async function DashboardSetupPage() {
           </h2>
         </header>
         <ul className="space-y-1.5 text-[13px] text-fg-muted">
+          <li>✓ Exact store origins are listed under <Link href="/dashboard/settings" className="text-accent-fg underline underline-offset-4">Settings &gt; Allowed website domains</Link> before enabling desktop popup checkout.</li>
           <li>✓ API key stays strictly inside server environment variables (never exposed to browser code or git).</li>
           <li>✓ Product prices are loaded on the server from your database or catalog (never from client input).</li>
-          <li>✓ Return page calls <code className="font-mono text-fg">GET /api/orders/{"{orderId}"}</code> on the server and checks both <code className="font-mono text-fg">status === &quot;paid&quot;</code> and matching <code className="font-mono text-fg">amountPaise</code> before fulfilling.</li>
+          <li>✓ Browser <code className="font-mono text-fg">onSuccess</code> only triggers a server check; your server calls <code className="font-mono text-fg">GET /api/orders/{"{orderId}"}</code> and checks both <code className="font-mono text-fg">status === &quot;paid&quot;</code> and matching <code className="font-mono text-fg">amountPaise</code> before fulfilling.</li>
           <li>✓ Every checkout reuses a stored <code className="font-mono text-fg">externalOrderId</code> for idempotency so double-clicks never create duplicate orders.</li>
           <li>✓ Two-factor authentication (2FA) is enabled and both Rs 1 and Rs 300 test checkouts succeeded.</li>
         </ul>

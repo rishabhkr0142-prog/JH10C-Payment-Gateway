@@ -87,6 +87,8 @@ export function computeSetupProgress(input: MerchantSetupProgressInput): Merchan
 
 export interface IntegrationSnippets {
   nodeNext: string;
+  htmlPopup: string;
+  reactPopup: string;
   php: string;
   python: string;
 }
@@ -230,18 +232,107 @@ def get_gateway_order_status(order_id: str):
         raise RuntimeError(data.get("error", f"Order lookup failed ({resp.status_code})"))
     return data  # verify status == "paid" and amountPaise matches expectedAmountPaise`;
 
-  return { nodeNext, php, python };
+  const htmlPopup = `<!-- Include once on your checkout page -->
+<script src="${cleanBase}/checkout.js" defer></script>
+<button id="pay-btn" type="button">Pay Rs 300</button>
+
+<script>
+  document.getElementById("pay-btn").addEventListener("click", async function () {
+    // 1. Ask YOUR backend to create the gateway order with server-side amountPaise (Rs 300 = 30000)
+    const orderRes = await fetch("/create-order", { method: "POST" });
+    const order = await orderRes.json(); // { orderId, checkoutUrl }
+
+    // 2. Open Razorpay-style popup on desktop (full-page redirect automatically on mobile)
+    window.JH10CPay.open({
+      orderId: order.orderId,
+      checkoutUrl: order.checkoutUrl,
+      onSuccess: async function (result) {
+        // UI HINT ONLY: confirm on your server (GET /api/orders/:orderId) before fulfilling
+        const confirmRes = await fetch("/confirm-order?orderId=" + encodeURIComponent(result.orderId));
+        const confirmData = await confirmRes.json();
+        if (confirmData.paid) window.location.assign("/thank-you");
+      },
+      onClose: function () {
+        console.log("Checkout closed by user");
+      },
+      onFailure: function (err) {
+        console.warn("Checkout not completed:", err && err.reason);
+      }
+    });
+  });
+</script>`;
+
+  const reactPopup = `"use client";
+import Script from "next/script";
+
+declare global {
+  interface Window {
+    JH10CPay?: {
+      open: (opts: {
+        orderId?: string;
+        checkoutUrl?: string;
+        onSuccess?: (result: { orderId: string }) => void;
+        onClose?: () => void;
+        onFailure?: (result: { orderId?: string; reason?: string }) => void;
+      }) => void;
+    };
+  }
+}
+
+export function CheckoutButton({ productId }: { productId: string }) {
+  async function startCheckout() {
+    // 1. Create gateway order strictly on your server (price comes from DB, never client)
+    const res = await fetch("/create-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId }),
+    });
+    const order = (await res.json()) as { orderId: string; checkoutUrl: string };
+
+    // 2. Open popup modal on desktop (auto-navigates to checkoutUrl on mobile)
+    window.JH10CPay?.open({
+      orderId: order.orderId,
+      checkoutUrl: order.checkoutUrl,
+      onSuccess: async ({ orderId }) => {
+        // UI HINT ONLY: verify on your own backend before unlocking access
+        await fetch("/confirm-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId }),
+        });
+      },
+      onClose: () => {
+        /* user dismissed checkout */
+      },
+      onFailure: () => {
+        /* expired or failed */
+      },
+    });
+  }
+
+  return (
+    <>
+      <Script src="${cleanBase}/checkout.js" strategy="afterInteractive" />
+      <button type="button" onClick={startCheckout}>
+        Pay with UPI
+      </button>
+    </>
+  );
+}`;
+
+  return { nodeNext, htmlPopup, reactPopup, php, python };
 }
 
 export function buildAiIntegrationPrompt(baseUrl: string): string {
   const cleanBase = resolvePublicBaseUrl({ envSiteUrl: baseUrl });
 
   // Note: UPI_PAYGATE_* merchant env var names are preserved intentionally for backwards compatibility.
-  return `You are integrating ${BRAND.name} payments into my website repository.
+  return `You are integrating ${BRAND.name} payments into my website repository using the popup modal flow.
 First read my existing project files carefully, identify the framework, package manager, and database, and follow the project's existing conventions.
 
-REAL ${BRAND.name} API CONTRACT (use ONLY these verified endpoints and fields — do not invent any others):
+REAL ${BRAND.name} API & POPUP CONTRACT (use ONLY these verified endpoints and fields — do not invent any others):
 - Base URL: ${cleanBase}
+- Browser popup script: ${cleanBase}/checkout.js (exposes window.JH10CPay.open)
 - Auth header on merchant server calls: Authorization: Bearer <UPI_PAYGATE_API_KEY>
 - AMOUNT UNIT & DECIMALS RULE (CRITICAL):
   - All amounts use integer paise (` + "`amountPaise`" + `). Decimals, floats, and numeric strings are rejected with 400.
@@ -284,19 +375,22 @@ TASKS TO IMPLEMENT IN MY PROJECT:
    UPI_PAYGATE_WEBHOOK_SECRET="PASTE_WEBHOOK_SECRET" # Coming soon in Stage 4b
    SITE_URL="https://YOUR_DOMAIN"
 3. Build a clean server-side payment helper library (createOrder, getOrderStatus) using integer paise only (Rs 300 = 30000) and keeping UPI_PAYGATE_API_KEY strictly on the server (never NEXT_PUBLIC_*, never exposed to browser bundles or logs).
-4. Create/update the checkout server endpoint:
+4. Create/update our checkout creation endpoint:
    - Look up the product or plan price strictly on the server from our own database or product catalog. NEVER accept price or amount from the client/browser.
    - Before calling the gateway, create/store our local order record containing our externalOrderId, productId, expectedAmountPaise, gateway orderId, and status in our database so double-clicks or retries remain idempotent and never create duplicate gateway orders for the same cart/order.
-   - Call POST ${cleanBase}/api/orders and redirect the customer to checkoutUrl (${cleanBase}/pay/{orderId}).
-5. Build/update the return/success route (passed as returnUrl=${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>):
-   - NEVER trust URL query parameters (such as ?paid=true) to mark an order paid.
-   - Always call GET ${cleanBase}/api/orders/{orderId} from the server, verify BOTH status === "paid" AND amountPaise === expectedAmountPaise stored in our database, and fulfill/unlock the purchase once per order only when both match.
+   - Call POST ${cleanBase}/api/orders (passing returnUrl="${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>") and return { orderId, checkoutUrl } to our frontend.
+5. Frontend popup modal checkout (load ${cleanBase}/checkout.js):
+   - Call window.JH10CPay.open({ orderId, checkoutUrl, onSuccess, onClose, onFailure }).
+   - On desktop (> 640px), checkout.js opens a secure embedded modal iframe without leaving our website; on mobile, checkout.js navigates to checkoutUrl so UPI app deep links work smoothly and then returns the user to returnUrl.
+   - Remind me to whitelist our exact website origin (for example https://YOUR_DOMAIN or http://localhost:3000 for local testing) in the ${BRAND.name} dashboard under Settings > Allowed website domains, otherwise the modal iframe will be blocked cleanly by CSP.
+6. Server verification stays the source of truth (CRITICAL):
+   - Treat the client onSuccess({ orderId }) callback strictly as a UI hint — NEVER mark an order paid in browser JavaScript.
+   - Both inside our onSuccess handler (by calling our own backend verify/status route) AND on our returnUrl page (${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>), our server MUST call GET ${cleanBase}/api/orders/{orderId} directly, verify BOTH status === "paid" AND amountPaise === expectedAmountPaise stored in our database, and fulfill/unlock the purchase once per order only when both match.
    - Show clear states for "pending" (with a button to re-check status), "paid", and "expired" (after 15 minutes, prompt to start a new checkout), and handle network errors, 409 conflicts, 429 rate limits, and the 3-UTR limit gracefully.
-   - Remind users on our checkout/pre-redirect summary to pay the exact amount shown because mismatched amounts will not match automatically.
-6. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
-7. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
+7. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
+8. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
    - Test A (Rs 1 live test): amountPaise: 100 to verify the full end-to-end payment and reconciliation flow.
-   - Test B (Normal amount test with a dummy Rs 300 product): amountPaise: 30000 (Rs 300 = 30000), confirming the server rejects tampered client prices, stores expectedAmountPaise = 30000, verifies status === "paid" and amountPaise === 30000 before fulfilling, and prevents duplicate orders on retry.`;
+   - Test B (Normal amount test with a dummy Rs 300 product): amountPaise: 30000 (Rs 300 = 30000), confirming the server rejects tampered client prices, stores expectedAmountPaise = 30000, confirms popup modal opens on desktop and triggers our backend GET ${cleanBase}/api/orders/{orderId} verification before fulfilling, and prevents duplicate orders on retry.`;
 }
 
 export function buildVpsDeployPrompt(): string {

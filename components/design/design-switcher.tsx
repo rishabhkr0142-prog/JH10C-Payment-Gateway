@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_DESIGN_ID,
@@ -104,8 +105,13 @@ export function useActiveDesign(): [DesignId, (id: DesignId) => void] {
  * and the 4 new color/typography/layout designs, or open the `/designs` studio.
  */
 export function DesignSwitcher() {
+  const pathname = usePathname();
   const [active, setActive] = useActiveDesign();
   const [open, setOpen] = useState(false);
+
+  if (pathname === "/pay" || pathname?.startsWith("/pay/")) {
+    return null;
+  }
 
   const current = getDesignMeta(active);
 

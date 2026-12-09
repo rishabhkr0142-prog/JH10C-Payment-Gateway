@@ -109,6 +109,8 @@ export interface MerchantDocument {
   totp?: MerchantTotpState | null;
   /** Single-use backup codes stored strictly as SHA-256 hex digests. */
   backupCodes?: string[];
+  /** Customer website origins allowed to embed `/pay/[orderId]?embed=1`. */
+  allowedOrigins?: string[];
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
@@ -141,6 +143,7 @@ export interface MerchantView {
   totpEnabled: boolean;
   totpEnabledAt: string | null;
   backupCodesRemaining: number;
+  allowedOrigins: string[];
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;

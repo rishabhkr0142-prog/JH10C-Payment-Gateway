@@ -5,10 +5,12 @@ import { LiquidCopy } from "@/components/ui/liquid-copy";
 import type { IntegrationSnippets } from "@/lib/setup/guide-content";
 import { cn } from "@/lib/utils";
 
-type LanguageKey = "nodeNext" | "php" | "python";
+type LanguageKey = "nodeNext" | "htmlPopup" | "reactPopup" | "php" | "python";
 
 const TABS: Array<{ key: LanguageKey; label: string }> = [
   { key: "nodeNext", label: "Node / Next.js" },
+  { key: "htmlPopup", label: "Plain HTML Popup" },
+  { key: "reactPopup", label: "React Popup" },
   { key: "php", label: "PHP" },
   { key: "python", label: "Python" },
 ];

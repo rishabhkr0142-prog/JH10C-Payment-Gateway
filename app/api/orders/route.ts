@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sanitizeCheckoutStoreName } from "@/lib/checkout/display";
 import { requireApiKey } from "@/lib/auth/gateway-guard";
 import { log, publicError } from "@/lib/logging";
 import { writeAudit } from "@/lib/models/audit";
@@ -109,8 +110,10 @@ export async function POST(request: Request) {
     const nowDate = new Date();
     const createdAt = nowDate.toISOString();
     const expiresAt = new Date(nowDate.getTime() + ORDER_TTL_MS).toISOString();
-    const merchantNameSnapshot =
-      merchant.businessName || merchant.branding?.name || "Merchant";
+    const merchantNameSnapshot = sanitizeCheckoutStoreName(
+      [merchant.branding?.name, merchant.businessName, merchant.discordUsername],
+      "Verified Store",
+    );
 
     const created = await insertOrderWithSnapshot({
       merchantId,

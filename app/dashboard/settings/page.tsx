@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
 import { forwardingAddress, isTotpEnabled } from "@/lib/models/merchants";
 import { isTotpEncryptionConfigured } from "@/lib/security/totp";
+import { AllowedDomainsPanel } from "@/components/merchant/allowed-domains-panel";
 import {
   DashboardPageHeader,
   MerchantAccountRequired,
@@ -21,7 +22,7 @@ export default async function DashboardSettingsPage() {
       <DashboardPageHeader
         eyebrow="Store Profile"
         title="Merchant settings"
-        description="Current store configuration, mode status, and quick links to credentials and webhook settings."
+        description="Current store configuration, popup embed allowlist, mode status, and quick links to credentials."
         stage="Stage 1"
       />
 
@@ -36,6 +37,14 @@ export default async function DashboardSettingsPage() {
             />
             <Row label="Inbound inbox" value={forwardingAddress(merchant.inboxId)} mono />
             <Row label="Webhook endpoint" value={merchant.webhookUrl || "Not configured"} mono />
+            <Row
+              label="Allowed embed domains"
+              value={
+                (merchant.allowedOrigins ?? []).length > 0
+                  ? `${(merchant.allowedOrigins ?? []).length} configured`
+                  : "None (iframe embed disabled)"
+              }
+            />
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -52,6 +61,11 @@ export default async function DashboardSettingsPage() {
               Manage API key
             </Button>
           </div>
+
+          <AllowedDomainsPanel
+            initialAllowedOrigins={merchant.allowedOrigins ?? []}
+            initialStoreName={merchant.branding.name === "Store" ? "" : merchant.branding.name}
+          />
 
           <TwoFactorSettingsCard
             initialEnabled={isTotpEnabled(merchant)}
