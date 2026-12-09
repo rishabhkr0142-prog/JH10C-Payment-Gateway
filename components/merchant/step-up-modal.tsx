@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { inputClass } from "@/components/admin/form-controls";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { OtpFusion, type OtpSubmitResult } from "@/components/ui/otp-fusion";
 
 export function TwoFactorSetupNotice({ visible }: { visible: boolean }) {
   if (!visible) return null;
@@ -30,16 +30,11 @@ export function TwoFactorSetupNotice({ visible }: { visible: boolean }) {
 export function useStepUpAction() {
   const [needs2faSetup, setNeeds2faSetup] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
   const resolverRef = useRef<((verified: boolean) => void) | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const closeWithResult = useCallback((verified: boolean) => {
     setModalOpen(false);
-    setCode("");
-    setModalError(null);
     const resolve = resolverRef.current;
     resolverRef.current = null;
     if (resolve) resolve(verified);
@@ -47,7 +42,6 @@ export function useStepUpAction() {
 
   useEffect(() => {
     if (!modalOpen) return;
-    inputRef.current?.focus();
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         closeWithResult(false);
@@ -76,8 +70,6 @@ export function useStepUpAction() {
       if (data.error === "STEP_UP_REQUIRED") {
         const verified = await new Promise<boolean>((resolve) => {
           resolverRef.current = resolve;
-          setModalError(null);
-          setCode("");
           setModalOpen(true);
         });
         if (verified) {
@@ -90,35 +82,46 @@ export function useStepUpAction() {
     [],
   );
 
-  async function submitVerification(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = code.trim();
-    if (!trimmed) {
-      setModalError("Enter your 6-digit authenticator code or a backup code.");
-      return;
-    }
-
+  async function submitVerificationCode(submittedCode: string): Promise<OtpSubmitResult> {
     setVerifying(true);
-    setModalError(null);
     try {
       const response = await fetch("/api/dashboard/2fa/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: trimmed }),
+        body: JSON.stringify({ code: submittedCode.trim() }),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        retryAfterSeconds?: number;
+      };
+
       if (!response.ok) {
         if (data.error === "2FA_REQUIRED_SETUP") {
           setNeeds2faSetup(true);
           closeWithResult(false);
-          return;
+          return { ok: false, error: "Enable 2FA first in settings." };
         }
-        setModalError(data.error ?? "Invalid verification code.");
-        return;
+        let lockedUntil: string | undefined;
+        if (response.status === 429) {
+          const headerRetry = Number(response.headers.get("Retry-After") ?? "0");
+          const secs =
+            typeof data.retryAfterSeconds === "number" && data.retryAfterSeconds > 0
+              ? data.retryAfterSeconds
+              : Number.isFinite(headerRetry) && headerRetry > 0
+                ? headerRetry
+                : 15 * 60;
+          lockedUntil = new Date(Date.now() + secs * 1000).toISOString();
+        }
+        return {
+          ok: false,
+          error: data.error ?? "Invalid verification code.",
+          lockedUntil,
+        };
       }
-      closeWithResult(true);
+
+      return { ok: true };
     } catch {
-      setModalError("Network error. Please try again.");
+      return { ok: false, error: "Network error. Please try again." };
     } finally {
       setVerifying(false);
     }
@@ -140,51 +143,28 @@ export function useStepUpAction() {
             Two-factor verification required
           </h3>
           <p className="text-[12.5px] leading-relaxed text-fg-muted">
-            Enter a 6-digit code from your authenticator app or an 8-character backup code to continue.
+            Enter a 6-digit code from your authenticator app or switch to a backup code to continue.
           </p>
         </div>
 
-        <form onSubmit={submitVerification} className="space-y-3" noValidate>
-          <div>
-            <label htmlFor="stepup-code-input" className="mb-1.5 block text-[12px] font-medium text-fg-muted">
-              Authenticator or backup code
-            </label>
-            <input
-              ref={inputRef}
-              id="stepup-code-input"
-              type="text"
-              inputMode="text"
-              autoComplete="one-time-code"
-              spellCheck={false}
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="123456 or ABCD-EFGH"
-              className={inputClass}
-              disabled={verifying}
-            />
-          </div>
+        <OtpFusion
+          onSubmit={submitVerificationCode}
+          onSuccess={() => closeWithResult(true)}
+          disabled={verifying}
+          allowBackupCode
+        />
 
-          {modalError ? (
-            <p role="alert" className="text-[12px] text-danger">
-              {modalError}
-            </p>
-          ) : null}
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => closeWithResult(false)}
-              disabled={verifying}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" disabled={verifying}>
-              {verifying ? "Verifying…" : "Verify & continue"}
-            </Button>
-          </div>
-        </form>
+        <div className="flex justify-end pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => closeWithResult(false)}
+            disabled={verifying}
+          >
+            Cancel
+          </Button>
+        </div>
       </div>
     </div>
   ) : null;

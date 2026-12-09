@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CopyButton } from "@/components/merchant/copy-button";
+import { LiquidCopy } from "@/components/ui/liquid-copy";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Button } from "@/components/ui/button";
 import type {
@@ -175,7 +175,7 @@ export function ForwardingPanel({
             {address || "Not assigned yet"}
           </code>
           <div className="flex items-stretch gap-2">
-            <CopyButton value={address} label="Copy" copiedLabel="Copied" />
+            <LiquidCopy value={address} label="Copy" copiedLabel="Copied" />
             {canRotate && !confirmingRotate ? (
               <Button
                 type="button"
@@ -282,7 +282,7 @@ export function ForwardingPanel({
               <code className="font-mono text-lg font-semibold tracking-[0.12em] text-fg">
                 {confirmation.code}
               </code>
-              <CopyButton value={confirmation.code} label="Copy code" copiedLabel="Copied" />
+              <LiquidCopy value={confirmation.code} label="Copy code" copiedLabel="Copied" />
             </div>
           </div>
         ) : null}

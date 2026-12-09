@@ -4,9 +4,9 @@ import { useState, type FormEvent } from "react";
 import { AdminCard, textareaClass } from "@/components/admin/form-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LiquidRating } from "@/components/ui/liquid-rating";
 import type { AdminReview } from "@/lib/types";
 import { BRAND } from "@/lib/brand";
-import { cn } from "@/lib/utils";
 
 /**
  * Merchant review submission panel.
@@ -106,26 +106,7 @@ export function ReviewPanel({
       <form onSubmit={onSubmit} className="space-y-4">
         <div>
           <span className="mb-1.5 block text-[12px] font-medium text-fg-muted">Rating</span>
-          <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Rating">
-            {[1, 2, 3, 4, 5].map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={rating === value}
-                aria-label={`${value} star${value === 1 ? "" : "s"}`}
-                onClick={() => setRating(value)}
-                className={cn(
-                  "ds-btn h-10 w-10 border font-mono text-sm transition-colors",
-                  rating >= value
-                    ? "border-accent bg-accent-soft text-accent-fg"
-                    : "border-line bg-surface text-fg-subtle hover:border-line-strong",
-                )}
-              >
-                ★
-              </button>
-            ))}
-          </div>
+          <LiquidRating value={rating} onChange={setRating} disabled={submitting} />
         </div>
 
         <div>

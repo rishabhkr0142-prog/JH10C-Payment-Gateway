@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CopyButton } from "@/components/merchant/copy-button";
+import { LiquidCopy } from "@/components/ui/liquid-copy";
 
 /**
  * One-time secret display. The value is already in the DOM (it was just issued),
@@ -43,7 +43,7 @@ export function ApiKeyReveal({
         >
           {visible ? apiKey : "•".repeat(Math.min(apiKey.length, 48))}
         </code>
-        <CopyButton value={apiKey} label="Copy" copiedLabel="Copied" />
+        <LiquidCopy value={apiKey} label="Copy" copiedLabel="Copied" />
       </div>
     </div>
   );

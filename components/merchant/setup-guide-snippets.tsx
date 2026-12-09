@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CopyButton } from "@/components/merchant/copy-button";
+import { LiquidCopy } from "@/components/ui/liquid-copy";
 import type { IntegrationSnippets } from "@/lib/setup/guide-content";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ export function SetupCodeTabs({ snippets }: { snippets: IntegrationSnippets }) {
             );
           })}
         </div>
-        <CopyButton value={code} label="Copy code" copiedLabel="Copied" />
+        <LiquidCopy value={code} label="Copy code" copiedLabel="Copied" />
       </div>
 
       <pre className="ds-input max-h-[420px] overflow-auto rounded-lg border border-line bg-surface p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">

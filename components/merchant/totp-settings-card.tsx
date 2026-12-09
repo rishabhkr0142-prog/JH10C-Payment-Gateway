@@ -1,12 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Field, inputClass } from "@/components/admin/form-controls";
-import { CopyButton } from "@/components/merchant/copy-button";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LiquidCopy } from "@/components/ui/liquid-copy";
+import { OtpFusion, type OtpSubmitResult } from "@/components/ui/otp-fusion";
 
 interface SetupPayload {
   otpauthUri: string;
@@ -33,8 +34,8 @@ export function TwoFactorSettingsCard({
   const [backupRemaining, setBackupRemaining] = useState(initialBackupCodesRemaining);
 
   const [setupData, setSetupData] = useState<SetupPayload | null>(null);
-  const [enableCode, setEnableCode] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+  const pendingEnableSuccessRef = useRef<{ backupCodes: string[]; enabledAt: string } | null>(null);
   const [savedBackupConfirm, setSavedBackupConfirm] = useState(false);
 
   const [disablingOpen, setDisablingOpen] = useState(false);
@@ -65,7 +66,6 @@ export function TwoFactorSettingsCard({
         qrDataUrl: data.qrDataUrl,
         manualSecret: data.manualSecret,
       });
-      setEnableCode("");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -73,46 +73,62 @@ export function TwoFactorSettingsCard({
     }
   }
 
-  async function submitEnable(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!enableCode.trim()) {
-      setError("Enter the 6-digit code from your authenticator app.");
-      return;
-    }
-
-    setBusy(true);
+  async function handleEnableOtp(code: string): Promise<OtpSubmitResult> {
     setError(null);
     setStatusMessage(null);
     try {
       const response = await fetch("/api/dashboard/2fa/enable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: enableCode.trim() }),
+        body: JSON.stringify({ code }),
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         backupCodes?: string[];
         enabledAt?: string;
+        retryAfterSeconds?: number;
       };
 
       if (!response.ok || !Array.isArray(data.backupCodes)) {
-        setError(data.error ?? "Invalid code. Please try again.");
-        return;
+        let lockedUntil: string | undefined;
+        if (response.status === 429) {
+          const retryHeader = Number(response.headers.get("Retry-After") ?? "0");
+          const lockSeconds =
+            typeof data.retryAfterSeconds === "number" && data.retryAfterSeconds > 0
+              ? data.retryAfterSeconds
+              : Number.isFinite(retryHeader) && retryHeader > 0
+                ? retryHeader
+                : 15 * 60;
+          lockedUntil = new Date(Date.now() + lockSeconds * 1000).toISOString();
+        }
+        return {
+          ok: false,
+          error: data.error ?? "Invalid code. Please try again.",
+          lockedUntil,
+        };
       }
 
-      setSetupData(null);
-      setEnableCode("");
-      setBackupCodes(data.backupCodes);
-      setSavedBackupConfirm(false);
-      setEnabled(true);
-      setEnabledAt(data.enabledAt ?? new Date().toISOString());
-      setBackupRemaining(data.backupCodes.length);
-      router.refresh();
+      pendingEnableSuccessRef.current = {
+        backupCodes: data.backupCodes,
+        enabledAt: data.enabledAt ?? new Date().toISOString(),
+      };
+      return { ok: true };
     } catch {
-      setError("Network error. Please try again.");
-    } finally {
-      setBusy(false);
+      return { ok: false, error: "Network error. Please try again." };
     }
+  }
+
+  function completeEnableSuccess() {
+    const payload = pendingEnableSuccessRef.current;
+    pendingEnableSuccessRef.current = null;
+    if (!payload) return;
+    setSetupData(null);
+    setBackupCodes(payload.backupCodes);
+    setSavedBackupConfirm(false);
+    setEnabled(true);
+    setEnabledAt(payload.enabledAt);
+    setBackupRemaining(payload.backupCodes.length);
+    router.refresh();
   }
 
   async function submitDisable(event: FormEvent<HTMLFormElement>) {
@@ -201,7 +217,7 @@ export function TwoFactorSettingsCard({
         <div className="ds-input space-y-3 border border-accent/40 bg-accent-soft p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[13.5px] font-semibold text-fg">Save your backup codes</h3>
-            <CopyButton value={backupCodes.join("\n")} label="Copy all" copiedLabel="Copied" />
+            <LiquidCopy value={backupCodes.join("\n")} label="Copy all" copiedLabel="Copied" />
           </div>
           <p className="text-[12px] leading-relaxed text-fg-muted">
             Each code can be used once if you lose access to your authenticator app. They are shown only once and never stored in plaintext.
@@ -262,30 +278,19 @@ export function TwoFactorSettingsCard({
                 <code className="break-all rounded border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg">
                   {setupData.manualSecret}
                 </code>
-                <CopyButton value={setupData.manualSecret} label="Copy key" copiedLabel="Copied" />
+                <LiquidCopy value={setupData.manualSecret} label="Copy key" copiedLabel="Copied" />
               </div>
             </div>
           </div>
 
-          <form onSubmit={submitEnable} className="max-w-xs space-y-3" noValidate>
-            <Field label="Verification code" htmlFor="totp-enable-code" hint="6-digit code from your app">
-              <input
-                id="totp-enable-code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={8}
-                value={enableCode}
-                onChange={(event) => setEnableCode(event.target.value)}
-                placeholder="123456"
-                className={inputClass}
-                disabled={busy}
-              />
-            </Field>
-            <div className="flex gap-2">
-              <Button type="submit" variant="primary" size="sm" disabled={busy}>
-                {busy ? "Enabling…" : "Verify & enable"}
-              </Button>
+          <div className="max-w-md space-y-3">
+            <p className="text-[12px] font-medium text-fg-muted">Verification code</p>
+            <OtpFusion
+              onSubmit={handleEnableOtp}
+              onSuccess={completeEnableSuccess}
+              disabled={busy}
+            />
+            <div>
               <Button
                 type="button"
                 variant="ghost"
@@ -299,7 +304,7 @@ export function TwoFactorSettingsCard({
                 Cancel
               </Button>
             </div>
-          </form>
+          </div>
         </div>
       ) : null}
 

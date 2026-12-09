@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { CopyButton } from "@/components/merchant/copy-button";
+import { LiquidCopy } from "@/components/ui/liquid-copy";
 import {
   DashboardPageHeader,
   MerchantAccountRequired,
@@ -206,7 +206,7 @@ export default async function DashboardSetupPage() {
             <code className="ds-input flex min-h-11 min-w-0 flex-1 items-center break-all border border-line bg-surface px-3 py-2 font-mono text-[12px] text-fg">
               {inboundAddr || "No inbound address assigned yet — open the Email forwarding page to generate one."}
             </code>
-            {inboundAddr ? <CopyButton value={inboundAddr} label="Copy address" copiedLabel="Copied" /> : null}
+            {inboundAddr ? <LiquidCopy value={inboundAddr} label="Copy address" copiedLabel="Copied" /> : null}
           </div>
 
           <ol className="space-y-1.5 text-[13px] leading-relaxed text-fg-muted">
@@ -349,7 +349,7 @@ export default async function DashboardSetupPage() {
               Paste this prompt into your AI coding assistant to safely integrate {BRAND.name} into your website.
             </p>
           </div>
-          <CopyButton value={aiIntegrationPrompt} label="Copy prompt" copiedLabel="Copied" />
+          <LiquidCopy value={aiIntegrationPrompt} label="Copy prompt" copiedLabel="Copied" />
         </header>
 
         <p role="note" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] font-medium text-fg">
@@ -373,7 +373,7 @@ export default async function DashboardSetupPage() {
               Use this prompt to configure an Ubuntu VPS with Node.js LTS, PM2, Nginx, Certbot SSL, and UFW firewall.
             </p>
           </div>
-          <CopyButton value={vpsDeployPrompt} label="Copy prompt" copiedLabel="Copied" />
+          <LiquidCopy value={vpsDeployPrompt} label="Copy prompt" copiedLabel="Copied" />
         </header>
 
         <p role="note" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] font-medium text-fg">
