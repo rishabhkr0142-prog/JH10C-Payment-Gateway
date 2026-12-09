@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AdminCard, Field, inputClass } from "@/components/admin/form-controls";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Button } from "@/components/ui/button";
 
 export function ChangePasswordForm({
@@ -11,6 +12,7 @@ export function ChangePasswordForm({
   passwordChangedAt: string | null;
 }) {
   const router = useRouter();
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
@@ -42,15 +44,17 @@ export function ChangePasswordForm({
 
     setSubmitting(true);
     try {
-      const response = await fetch("/api/merchant/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-          confirmNewPassword,
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            confirmNewPassword,
+          }),
         }),
-      });
+      );
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -58,7 +62,11 @@ export function ChangePasswordForm({
       };
 
       if (!response.ok) {
-        setError(data.error ?? "Could not update password.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not update password.");
+        }
         return;
       }
 
@@ -85,6 +93,7 @@ export function ChangePasswordForm({
           : "Changing your password invalidates all other active merchant sessions."
       }
     >
+      {stepUpModal}
       <form onSubmit={onSubmit} className="max-w-md space-y-4" noValidate>
         <Field label="Current password" htmlFor="pw-current">
           <input
@@ -130,6 +139,8 @@ export function ChangePasswordForm({
             {error}
           </p>
         ) : null}
+
+        <TwoFactorSetupNotice visible={needs2faSetup} />
 
         {success ? (
           <p role="status" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-fg">

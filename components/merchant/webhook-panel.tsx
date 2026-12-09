@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/admin/form-controls";
 import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 
 /**
  * Webhook panel.
@@ -25,6 +26,7 @@ export function WebhookPanel({
   webhookSecret: string;
 }) {
   const router = useRouter();
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const [url, setUrl] = useState(webhookUrl);
   const [saving, setSaving] = useState(false);
@@ -38,16 +40,22 @@ export function WebhookPanel({
     setSaved(false);
 
     try {
-      const response = await fetch("/api/merchant/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ webhookUrl: url }),
-      });
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ webhookUrl: url }),
+        }),
+      );
 
       const data = (await response.json().catch(() => ({}))) as { error?: string; webhookUrl?: string };
 
       if (!response.ok) {
-        setError(data.error ?? "Could not save.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not save.");
+        }
         return;
       }
 
@@ -63,6 +71,7 @@ export function WebhookPanel({
 
   return (
     <section className="card min-w-0 p-5" aria-labelledby="webhook-heading">
+      {stepUpModal}
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 id="webhook-heading" className="text-[14px] font-semibold tracking-[-0.015em] text-fg">
@@ -114,6 +123,8 @@ export function WebhookPanel({
             {error}
           </p>
         ) : null}
+
+        <TwoFactorSetupNotice visible={needs2faSetup} />
       </form>
 
       <div className="mt-4 border-t border-line pt-4">

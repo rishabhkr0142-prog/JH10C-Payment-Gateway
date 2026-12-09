@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { AdminCard, Field, inputClass } from "@/components/admin/form-controls";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { PendingUpiChange, UpiChangeDocument } from "@/lib/models/gateway-types";
@@ -35,6 +36,7 @@ export function ChangeUpiForm({
   initialHistory: Array<UpiChangeDocument & { id: string }>;
 }) {
   const router = useRouter();
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
   const [maskedUpi, setMaskedUpi] = useState(initialMaskedUpi);
   const [pending, setPending] = useState<PendingUpiChange | null>(initialPending);
   const [history, setHistory] = useState(initialHistory);
@@ -70,15 +72,17 @@ export function ChangeUpiForm({
 
     setSubmitting(true);
     try {
-      const response = await fetch("/api/merchant/upi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          newUpiId: normNew,
-          confirmNewUpiId: normConfirm,
-          currentPassword,
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/upi", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            newUpiId: normNew,
+            confirmNewUpiId: normConfirm,
+            currentPassword,
+          }),
         }),
-      });
+      );
 
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -89,7 +93,11 @@ export function ChangeUpiForm({
       };
 
       if (!response.ok) {
-        setError(data.error ?? "Could not update UPI ID.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not update UPI ID.");
+        }
         return;
       }
 
@@ -118,10 +126,16 @@ export function ChangeUpiForm({
     setError(null);
     setSuccess(null);
     try {
-      const response = await fetch("/api/merchant/upi", { method: "DELETE" });
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/upi", { method: "DELETE" }),
+      );
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setError(data.error ?? "Could not cancel pending change.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not cancel pending change.");
+        }
         return;
       }
       setPending(null);
@@ -136,6 +150,7 @@ export function ChangeUpiForm({
 
   return (
     <div className="space-y-4">
+      {stepUpModal}
       <AdminCard
         title="Current payout UPI ID"
         description={
@@ -219,6 +234,8 @@ export function ChangeUpiForm({
                 {error}
               </p>
             ) : null}
+
+            <TwoFactorSetupNotice visible={needs2faSetup} />
 
             {success ? (
               <p role="status" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-fg">

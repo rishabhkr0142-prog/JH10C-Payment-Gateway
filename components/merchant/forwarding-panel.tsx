@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/merchant/copy-button";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Button } from "@/components/ui/button";
 import type {
   ForwardingConfirmation,
@@ -43,6 +44,7 @@ export function ForwardingPanel({
   canRotate?: boolean;
 }) {
   const router = useRouter();
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
   const [address, setAddress] = useState(initialAddress);
   const [verifications, setVerifications] = useState<ForwardingVerificationView[]>(initialVerifications);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
@@ -113,16 +115,22 @@ export function ForwardingPanel({
     setRotateError(null);
 
     try {
-      const response = await fetch("/api/merchant/forwarding/rotate", {
-        method: "POST",
-      });
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/forwarding/rotate", {
+          method: "POST",
+        }),
+      );
       const data = (await response.json().catch(() => ({}))) as {
         forwardingAddress?: string;
         error?: string;
       };
 
       if (!response.ok || !data.forwardingAddress) {
-        setRotateError(data.error ?? "Could not rotate forwarding address.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setRotateError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setRotateError(data.error ?? "Could not rotate forwarding address.");
+        }
         return;
       }
 
@@ -139,6 +147,7 @@ export function ForwardingPanel({
 
   return (
     <section className="card min-w-0 p-5" aria-labelledby="forwarding-heading">
+      {stepUpModal}
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 id="forwarding-heading" className="text-[14px] font-semibold tracking-[-0.015em] text-fg">
@@ -194,6 +203,8 @@ export function ForwardingPanel({
             {rotateError}
           </p>
         ) : null}
+
+        <TwoFactorSetupNotice visible={needs2faSetup} />
 
         {confirmingRotate ? (
           <div className="ds-input space-y-2.5 border border-line-strong bg-surface-hover p-3">

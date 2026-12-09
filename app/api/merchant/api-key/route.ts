@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import {
   generateApiKey,
 } from "@/lib/auth/gateway-crypto";
-import { guardMerchantMutation } from "@/lib/auth/gateway-guard";
+import { requireStepUp } from "@/lib/auth/gateway-guard";
 import { writeAudit } from "@/lib/models/audit";
 import { findMerchantById, rotateMerchantApiKey, merchantIdString } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
@@ -21,7 +21,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const guard = await guardMerchantMutation(request);
+  const guard = await requireStepUp(request);
   if (!guard.ok) return guard.response!;
 
   try {
@@ -41,11 +41,14 @@ export async function POST(request: Request) {
       ip: clientIp(request),
     });
 
-    return NextResponse.json({
-      ok: true,
-      apiKey: apiKey.key,
-      apiKeyPrefix: apiKey.prefix,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        apiKey: apiKey.key,
+        apiKeyPrefix: apiKey.prefix,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     console.error("[merchant/api-key] Rotation failed:", error);
     return NextResponse.json({ error: "Could not rotate the API key." }, { status: 500 });

@@ -127,6 +127,9 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
     forwardingConfirmUrl: document.forwardingConfirmUrl ?? "",
     forwardingConfirmation: activeForwardingConfirmation(document.forwardingConfirmation),
     inboundStats: normalizeInboundStats(document.inboundStats),
+    totpEnabled: isTotpEnabled(document),
+    totpEnabledAt: document.totp?.enabledAt ? new Date(document.totp.enabledAt).toISOString() : null,
+    backupCodesRemaining: Array.isArray(document.backupCodes) ? document.backupCodes.length : 0,
     mode: document.mode,
     branding: {
       name: document.branding?.name || document.businessName || "Store",
@@ -1366,6 +1369,214 @@ export async function saveMerchantForwardingConfirmation(
         forwardingConfirmUrl: "",
         "inboundStats.lastReceivedAt": now,
         updatedAt: now,
+      },
+    },
+  );
+}
+
+export const TOTP_MAX_FAILED_ATTEMPTS = 5;
+export const TOTP_LOCK_DURATION_MS = 15 * 60 * 1000;
+
+export function isTotpEnabled(
+  merchant: Pick<MerchantDocument, "totp">,
+): boolean {
+  return Boolean(merchant.totp?.enabledAt && merchant.totp?.secretEnc);
+}
+
+export function getTotpLockRemainingSeconds(
+  merchant: Pick<MerchantDocument, "totp">,
+  now = new Date(),
+): number {
+  const lockedUntil = merchant.totp?.lockedUntil;
+  if (!lockedUntil) return 0;
+  const lockedMs = new Date(lockedUntil).getTime();
+  if (!Number.isFinite(lockedMs) || lockedMs <= now.getTime()) return 0;
+  return Math.max(1, Math.ceil((lockedMs - now.getTime()) / 1000));
+}
+
+export async function saveMerchantPendingTotpSecret(
+  merchantId: string,
+  pendingSecretEnc: string,
+): Promise<void> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) throw new Error("Invalid merchant id.");
+
+  const collection = await merchantsCollection();
+  const now = new Date();
+
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId), status: "approved" },
+    {
+      $set: {
+        "totp.pendingSecretEnc": pendingSecretEnc,
+        "totp.pendingCreatedAt": now,
+        updatedAt: now.toISOString(),
+      },
+    },
+  );
+}
+
+export async function enableMerchantTotp(
+  merchantId: string,
+  secretEnc: string,
+  backupCodeHashes: string[],
+): Promise<boolean> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) return false;
+
+  const collection = await merchantsCollection();
+  const now = new Date();
+
+  const updated = await collection.findOneAndUpdate(
+    {
+      _id: new ObjectId(merchantId),
+      status: "approved",
+      "totp.pendingSecretEnc": secretEnc,
+      "totp.enabledAt": null,
+    },
+    {
+      $set: {
+        "totp.secretEnc": secretEnc,
+        "totp.enabledAt": now,
+        "totp.pendingSecretEnc": null,
+        "totp.pendingCreatedAt": null,
+        "totp.failedAttempts": 0,
+        "totp.lockedUntil": null,
+        backupCodes: backupCodeHashes,
+        updatedAt: now.toISOString(),
+      },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  // Also handle accounts where `totp` or `totp.enabledAt` did not exist yet (not explicitly null).
+  if (!updated) {
+    const fallback = await collection.findOneAndUpdate(
+      {
+        _id: new ObjectId(merchantId),
+        status: "approved",
+        "totp.pendingSecretEnc": secretEnc,
+        "totp.enabledAt": { $exists: false },
+      },
+      {
+        $set: {
+          "totp.secretEnc": secretEnc,
+          "totp.enabledAt": now,
+          "totp.pendingSecretEnc": null,
+          "totp.pendingCreatedAt": null,
+          "totp.failedAttempts": 0,
+          "totp.lockedUntil": null,
+          backupCodes: backupCodeHashes,
+          updatedAt: now.toISOString(),
+        },
+      },
+      { returnDocument: "after", includeResultMetadata: false },
+    );
+    return Boolean(fallback);
+  }
+
+  return true;
+}
+
+export async function recordMerchantTotpFailure(
+  merchantId: string,
+  now = new Date(),
+): Promise<{ locked: boolean; lockedUntil: Date | null; attempts: number }> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { locked: false, lockedUntil: null, attempts: 0 };
+  }
+
+  const collection = await merchantsCollection();
+  const existing = await findMerchantById(merchantId);
+  if (!existing) {
+    return { locked: false, lockedUntil: null, attempts: 0 };
+  }
+
+  const prevLockMs = existing.totp?.lockedUntil ? new Date(existing.totp.lockedUntil).getTime() : 0;
+  const expiredLock = prevLockMs > 0 && prevLockMs <= now.getTime();
+  const baseAttempts = expiredLock ? 0 : (existing.totp?.failedAttempts ?? 0);
+  const nextAttempts = baseAttempts + 1;
+  const shouldLock = nextAttempts >= TOTP_MAX_FAILED_ATTEMPTS;
+  const lockedUntil = shouldLock ? new Date(now.getTime() + TOTP_LOCK_DURATION_MS) : null;
+
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId) },
+    {
+      $set: {
+        "totp.failedAttempts": nextAttempts,
+        "totp.lockedUntil": lockedUntil,
+        updatedAt: now.toISOString(),
+      },
+    },
+  );
+
+  return { locked: shouldLock, lockedUntil, attempts: nextAttempts };
+}
+
+export async function clearMerchantTotpFailures(merchantId: string): Promise<void> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) return;
+
+  const collection = await merchantsCollection();
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId) },
+    {
+      $set: {
+        "totp.failedAttempts": 0,
+        "totp.lockedUntil": null,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  );
+}
+
+/** Atomically consumes a single-use backup code hash so replays cannot succeed. */
+export async function consumeMerchantBackupCode(
+  merchantId: string,
+  matchedHash: string,
+): Promise<boolean> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) return false;
+
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    {
+      _id: new ObjectId(merchantId),
+      status: "approved",
+      backupCodes: matchedHash,
+    },
+    {
+      $pull: { backupCodes: matchedHash },
+      $set: {
+        "totp.failedAttempts": 0,
+        "totp.lockedUntil": null,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+    { returnDocument: "before", includeResultMetadata: false },
+  );
+
+  return Boolean(updated);
+}
+
+export async function disableMerchantTotp(merchantId: string): Promise<void> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) throw new Error("Invalid merchant id.");
+
+  const collection = await merchantsCollection();
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId), status: "approved" },
+    {
+      $set: {
+        "totp.secretEnc": null,
+        "totp.pendingSecretEnc": null,
+        "totp.pendingCreatedAt": null,
+        "totp.enabledAt": null,
+        "totp.failedAttempts": 0,
+        "totp.lockedUntil": null,
+        backupCodes: [],
+        updatedAt: new Date().toISOString(),
       },
     },
   );

@@ -10,12 +10,17 @@ import {
   MERCHANT_COOKIE_NAME,
   verifyMerchantToken,
 } from "@/lib/auth/merchant-session";
+import {
+  STEP_UP_COOKIE_NAME,
+  evaluateStepUpRequirement,
+} from "@/lib/auth/step-up";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/token";
 import {
   findMerchantByApiKeyHash,
   findMerchantByDiscordId,
   findMerchantById,
   isSessionVersionValid,
+  isTotpEnabled,
   merchantIdString,
   resolveMerchantStatus,
   syncMerchantPendingUpi,
@@ -221,6 +226,41 @@ export async function guardMerchantMutation(request: Request): Promise<CookieRes
   }
 
   return cookie;
+}
+
+export interface StepUpResult extends CookieResult {
+  stepUpUntil?: number;
+}
+
+/**
+ * Enforces an approved merchant session PLUS active 2FA step-up (10-minute window).
+ * - If TOTP is not enabled on the merchant: 403 `{ error: "2FA_REQUIRED_SETUP" }`
+ * - If TOTP is enabled but step-up cookie is missing/expired/mismatched: 403 `{ error: "STEP_UP_REQUIRED" }`
+ */
+export async function requireStepUp(request: Request): Promise<StepUpResult> {
+  const guard = await guardMerchantMutation(request);
+  if (!guard.ok || !guard.merchant || !guard.merchantId) {
+    return guard;
+  }
+
+  const check = await evaluateStepUpRequirement({
+    merchantId: guard.merchantId,
+    sessionVersion: guard.merchant.sessionVersion ?? 1,
+    totpEnabled: isTotpEnabled(guard.merchant),
+    stepUpToken: readCookie(request, STEP_UP_COOKIE_NAME),
+  });
+
+  if (!check.ok) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: check.error },
+        { status: check.status, headers: { "Cache-Control": "no-store" } },
+      ),
+    };
+  }
+
+  return { ...guard, stepUpUntil: check.stepUpUntil };
 }
 
 /** Records a rejected API call without leaking the key into the log. */

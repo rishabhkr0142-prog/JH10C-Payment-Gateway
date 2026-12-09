@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 
 /**
  * API key panel.
@@ -22,6 +23,7 @@ export function CredentialsPanel({
   hasInitialKey?: boolean;
 }) {
   const router = useRouter();
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,12 +37,18 @@ export function CredentialsPanel({
     setError(null);
 
     try {
-      const response = await fetch("/api/merchant/api-key/claim", { method: "POST" });
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/api-key/claim", { method: "POST" }),
+      );
       const data = (await response.json().catch(() => ({}))) as { apiKey?: string; error?: string };
 
       if (!response.ok || !data.apiKey) {
-        setError(data.error ?? "Could not reveal initial API key.");
-        setInitialAvailable(false);
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not reveal initial API key.");
+          setInitialAvailable(false);
+        }
         return;
       }
 
@@ -59,11 +67,17 @@ export function CredentialsPanel({
     setError(null);
 
     try {
-      const response = await fetch("/api/merchant/api-key", { method: "POST" });
+      const response = await executeWithStepUp(() =>
+        fetch("/api/merchant/api-key", { method: "POST" }),
+      );
       const data = (await response.json().catch(() => ({}))) as { apiKey?: string; error?: string };
 
       if (!response.ok || !data.apiKey) {
-        setError(data.error ?? "Could not rotate the key.");
+        if (data.error === "STEP_UP_REQUIRED") {
+          setError("Two-factor verification cancelled.");
+        } else if (data.error !== "2FA_REQUIRED_SETUP") {
+          setError(data.error ?? "Could not rotate the key.");
+        }
         return;
       }
 
@@ -80,6 +94,7 @@ export function CredentialsPanel({
 
   return (
     <section className="card min-w-0 p-5" aria-labelledby="credentials-heading">
+      {stepUpModal}
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 id="credentials-heading" className="text-[14px] font-semibold tracking-[-0.015em] text-fg">
@@ -130,6 +145,8 @@ export function CredentialsPanel({
             {error}
           </p>
         ) : null}
+
+        <TwoFactorSetupNotice visible={needs2faSetup} />
 
         {confirming ? (
           <div className="ds-input border border-line-strong bg-surface-hover p-3">

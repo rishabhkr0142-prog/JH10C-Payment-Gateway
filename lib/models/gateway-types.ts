@@ -62,6 +62,15 @@ export interface MerchantInboundStats {
   rateLimited: number;
 }
 
+export interface MerchantTotpState {
+  pendingSecretEnc?: string | null;
+  pendingCreatedAt?: Date | null;
+  secretEnc?: string | null;
+  enabledAt?: Date | null;
+  failedAttempts?: number;
+  lockedUntil?: Date | null;
+}
+
 export interface MerchantDocument {
   email: string;
   passwordHash: string;
@@ -97,6 +106,9 @@ export interface MerchantDocument {
   forwardingConfirmUrl: string;
   forwardingConfirmation?: ForwardingConfirmation | null;
   inboundStats?: MerchantInboundStats;
+  totp?: MerchantTotpState | null;
+  /** Single-use backup codes stored strictly as SHA-256 hex digests. */
+  backupCodes?: string[];
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
@@ -126,6 +138,9 @@ export interface MerchantView {
   forwardingConfirmUrl: string;
   forwardingConfirmation?: ForwardingConfirmation | null;
   inboundStats?: MerchantInboundStats;
+  totpEnabled: boolean;
+  totpEnabledAt: string | null;
+  backupCodesRemaining: number;
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;

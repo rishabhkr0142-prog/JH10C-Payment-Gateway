@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { guardMerchantMutation } from "@/lib/auth/gateway-guard";
+import { requireStepUp } from "@/lib/auth/gateway-guard";
+import { STEP_UP_COOKIE_NAME } from "@/lib/auth/step-up";
 import {
   MERCHANT_COOKIE_NAME,
   MERCHANT_SESSION_TTL_SECONDS,
@@ -28,7 +29,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const guard = await guardMerchantMutation(request);
+  const guard = await requireStepUp(request);
   if (!guard.ok || !guard.merchant || !guard.merchantId) return guard.response!;
 
   let body: unknown;
@@ -102,6 +103,15 @@ export async function POST(request: Request) {
       sameSite: "lax",
       path: "/",
       maxAge: MERCHANT_SESSION_TTL_SECONDS,
+    });
+    response.cookies.set({
+      name: STEP_UP_COOKIE_NAME,
+      value: "",
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
     });
 
     return response;

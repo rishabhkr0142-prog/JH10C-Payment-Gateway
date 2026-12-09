@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { guardMerchantMutation } from "@/lib/auth/gateway-guard";
+import { requireStepUp } from "@/lib/auth/gateway-guard";
 import { writeAudit } from "@/lib/models/audit";
 import { claimInitialApiKey, merchantIdString } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const guard = await guardMerchantMutation(request);
+  const guard = await requireStepUp(request);
   if (!guard.ok || !guard.merchant) return guard.response!;
 
   try {

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
-import { forwardingAddress } from "@/lib/models/merchants";
+import { forwardingAddress, isTotpEnabled } from "@/lib/models/merchants";
+import { isTotpEncryptionConfigured } from "@/lib/security/totp";
 import {
   DashboardPageHeader,
   MerchantAccountRequired,
 } from "@/components/merchant/merchant-required";
+import { TwoFactorSettingsCard } from "@/components/merchant/totp-settings-card";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
@@ -50,6 +52,17 @@ export default async function DashboardSettingsPage() {
               Manage API key
             </Button>
           </div>
+
+          <TwoFactorSettingsCard
+            initialEnabled={isTotpEnabled(merchant)}
+            initialEnabledAt={
+              merchant.totp?.enabledAt ? new Date(merchant.totp.enabledAt).toISOString() : null
+            }
+            initialBackupCodesRemaining={
+              Array.isArray(merchant.backupCodes) ? merchant.backupCodes.length : 0
+            }
+            totpConfigured={isTotpEncryptionConfigured()}
+          />
         </div>
       ) : (
         <MerchantAccountRequired feature="store settings" />
