@@ -248,6 +248,15 @@ export async function parseGoogleForwardingEmail(
     console.warn(
       `[inbound/mime] google confirmation: no code. hasText=${Boolean(parsed.text)} hasHtml=${Boolean(parsed.html)} textLen=${normalized.length} subject="${mask(subject)}" text="${mask(normalized)}"`,
     );
+    const text = parsed.text ?? "";
+    const links = [...text.matchAll(/https:\/\/\S+/g)].map((m) => {
+      const before = text
+        .slice(Math.max(0, (m.index ?? 0) - 70), m.index)
+        .replace(/\s+/g, " ")
+        .replace(/\S+@\S+/g, "[email]");
+      return `${before} => ${m[0]}`;
+    });
+    console.warn(`[inbound/mime] TEMP google confirmation links: ${JSON.stringify(links)}`);
     return { outcome: "rejected", reason: "missing_confirmation_code", rawSha256 };
   }
 
