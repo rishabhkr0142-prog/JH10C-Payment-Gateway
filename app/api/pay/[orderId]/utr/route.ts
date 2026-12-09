@@ -6,6 +6,7 @@ import {
   findOrderById,
   recordCustomerSubmittedUtr,
 } from "@/lib/models/orders";
+import { reconcileOrder } from "@/lib/models/reconcile";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
   RATE_LIMITS,
@@ -19,7 +20,9 @@ import { validateUtrInput } from "@/lib/validation-gateway";
  *
  * Customer-facing UTR submission on hosted checkout. Validates 12-digit numeric
  * format, enforces <= 3 submissions per pending order + strict rate limiting,
- * and records `submittedUtr` + `utrSubmittedAt` without marking paid (Stage 4).
+ * and records `submittedUtr` + `utrSubmittedAt`. Stage 4: if the DKIM-verified payment
+ * is already stored, the order is settled right away; otherwise it settles when the
+ * credit email arrives (see `reconcileInboundPayment`).
  */
 
 export const runtime = "nodejs";
@@ -97,8 +100,18 @@ export async function POST(
       ip,
     });
 
+    let paid = false;
+    try {
+      const result = await reconcileOrder(orderId);
+      paid = result.outcome === "paid" || result.outcome === "already_paid";
+    } catch (error) {
+      log.error("pay/utr", "Reconcile after UTR submission failed", error);
+    }
+
     return NextResponse.json(
-      { ok: true, message: "UTR received. Waiting for payment confirmation." },
+      paid
+        ? { ok: true, status: "paid", message: "Payment confirmed." }
+        : { ok: true, status: "pending", message: "UTR received. Waiting for payment confirmation." },
       { headers: NO_STORE },
     );
   } catch (error) {

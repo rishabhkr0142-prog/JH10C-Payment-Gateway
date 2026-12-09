@@ -17,6 +17,7 @@ import {
   saveMerchantForwardingConfirmation,
 } from "@/lib/models/merchants";
 import { insertInboundPayment } from "@/lib/models/payments";
+import { reconcileInboundPayment } from "@/lib/models/reconcile";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { RATE_LIMITS, inboundIngestionKeyMerchant } from "@/lib/rate-limit-policy";
 
@@ -295,6 +296,21 @@ export async function POST(request: Request) {
     console.info(
       `[inbound/mime] merchant=${merchantId} outcome=accepted paymentId=${insertResult.paymentId} utrLast4=${utrLast4}`,
     );
+
+    // Stage 4: settle the order that is already waiting for this UTR, if any.
+    // The payment is stored at this point, so a failure here must NOT turn into a
+    // 5xx (Mailgun would retry the delivery); the customer-side re-check catches up.
+    let matchOutcome = "skipped";
+    try {
+      const matched = await reconcileInboundPayment(merchantId, parsedFamApp.payment.utr);
+      matchOutcome = matched.outcome === "no_match" ? `no_match:${matched.reason}` : matched.outcome;
+    } catch (error) {
+      matchOutcome = "error";
+      console.error(
+        `[inbound/mime] merchant=${merchantId} reconcile failed: ${error instanceof Error ? error.message : "unknown"}`,
+      );
+    }
+    console.info(`[inbound/mime] merchant=${merchantId} reconcile=${matchOutcome}`);
 
     return NextResponse.json(
       { ok: true, outcome: "accepted", paymentId: insertResult.paymentId },

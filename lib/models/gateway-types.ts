@@ -171,6 +171,8 @@ export interface PaymentDocument {
   dkimDomain?: string;
   status: PaymentStatus;
   claimedByOrderId?: string | null;
+  /** ISO time the payment was atomically claimed by an order (Stage 4). */
+  claimedAt?: string;
   source?: "email" | "test";
 }
 
