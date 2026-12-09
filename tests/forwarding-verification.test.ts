@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { dkimSign, type DNSResolver } from "mailauth";
+import { runAcceptedPaymentPostProcess } from "../lib/inbound/accepted-post-process.ts";
 import { verifyInboundDkim } from "../lib/inbound/dkim.ts";
 import {
   extractGoogleForwardingVerificationLink,
@@ -217,5 +220,109 @@ describe("Google forwarding verification link pipeline", () => {
 
     assert.deepEqual(visibleTo("merchant_A"), ["https://mail.google.com/mail/vf-alpha"]);
     assert.deepEqual(visibleTo("merchant_B"), ["https://mail.google.com/mail/vf-beta"]);
+  });
+
+  it("clears only merchant A pending verifications on accepted payment and survives cleanup failure", async () => {
+    const store = new Map<string, string[]>([
+      ["merchant_A", ["https://mail.google.com/mail/vf-a1", "https://mail.google.com/mail/vf-a2"]],
+      ["merchant_B", ["https://mail.google.com/mail/vf-b1"]],
+    ]);
+
+    const resOk = await runAcceptedPaymentPostProcess({
+      merchantId: "merchant_A",
+      utr: "123456789012",
+      reconcile: async () => ({ outcome: "matched" }),
+      clearVerifications: async (merchantId) => {
+        store.delete(merchantId);
+      },
+    });
+
+    assert.equal(resOk.matchOutcome, "matched");
+    assert.equal(resOk.verificationCleanup, "cleared");
+    assert.equal(store.has("merchant_A"), false);
+    assert.deepEqual(store.get("merchant_B"), ["https://mail.google.com/mail/vf-b1"]);
+
+    // When cleanup throws, payment matching outcome must still succeed without throwing.
+    const errors: Array<{ stage: string; message: string }> = [];
+    const resFail = await runAcceptedPaymentPostProcess({
+      merchantId: "merchant_B",
+      utr: "987654321098",
+      reconcile: async () => ({ outcome: "matched" }),
+      clearVerifications: async () => {
+        throw new Error("Simulated transient DB error");
+      },
+      onError: (stage, message) => {
+        errors.push({ stage, message });
+      },
+    });
+
+    assert.equal(resFail.matchOutcome, "matched");
+    assert.equal(resFail.verificationCleanup, "failed");
+    assert.deepEqual(errors, [
+      { stage: "verification_cleanup", message: "Simulated transient DB error" },
+    ]);
+  });
+
+  it("enforces session-scoped DELETE handler, unauthenticated 401 guard, and >=4.5:1 button contrast across all 5 themes", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+
+    const routeSrc = readFileSync(
+      path.join(repoRoot, "app/api/dashboard/forwarding-verification/route.ts"),
+      "utf8",
+    );
+    assert.match(routeSrc, /export async function DELETE/);
+    assert.match(routeSrc, /requireSameOrigin/);
+    assert.match(routeSrc, /requireMerchantCookie/);
+    assert.match(routeSrc, /clearMerchantForwardingVerifications\(guard\.merchantId\)/);
+    assert.match(routeSrc, /Cache-Control": "no-store"/);
+    assert.equal(routeSrc.includes("searchParams"), false);
+
+    // Ensure the invalid token `text-accent-ink` is gone and replaced with `text-on-accent`.
+    const panelSrc = readFileSync(
+      path.join(repoRoot, "components/merchant/forwarding-panel.tsx"),
+      "utf8",
+    );
+    assert.equal(panelSrc.includes("text-accent-ink"), false);
+    assert.match(panelSrc, /bg-accent[\s\S]*text-on-accent/);
+    assert.match(panelSrc, /Done, I verified it/);
+    assert.match(panelSrc, /Link opened/);
+
+    // Verify WCAG AA contrast (>= 4.5:1) between --ds-accent and --ds-on-accent in every theme.
+    const css = readFileSync(path.join(repoRoot, "app/globals.css"), "utf8");
+    const themeBlocks = [
+      ":root,",
+      'html[data-design="emerald-ledger"]',
+      'html[data-design="cobalt-swiss"]',
+      'html[data-design="violet-aurora"]',
+      'html[data-design="amber-obsidian"]',
+    ];
+
+    const relLuminance = (hex: string): number => {
+      const clean = hex.replace("#", "");
+      const [r, g, b] = [0, 2, 4].map((offset) => {
+        const c = parseInt(clean.slice(offset, offset + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+
+    const contrastRatio = (hexA: string, hexB: string): number => {
+      const l1 = relLuminance(hexA);
+      const l2 = relLuminance(hexB);
+      const lighter = Math.max(l1, l2);
+      const darker = Math.min(l1, l2);
+      return (lighter + 0.05) / (darker + 0.05);
+    };
+
+    for (const marker of themeBlocks) {
+      const start = css.indexOf(marker);
+      assert.notEqual(start, -1, `Theme block ${marker} missing in globals.css`);
+      const slice = css.slice(start, start + 1800);
+      const accentMatch = slice.match(/--ds-accent:\s*(#[0-9a-fA-F]{6})/);
+      const onAccentMatch = slice.match(/--ds-on-accent:\s*(#[0-9a-fA-F]{6})/);
+      assert(accentMatch && onAccentMatch, `Accent pair missing in ${marker}`);
+      const ratio = contrastRatio(accentMatch[1], onAccentMatch[1]);
+      assert(ratio >= 4.5, `Contrast ratio ${ratio.toFixed(2)} too low in ${marker}`);
+    }
   });
 });

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { requireMerchantCookie } from "@/lib/auth/gateway-guard";
-import { listActiveForwardingVerifications } from "@/lib/models/forwarding-verification";
+import { requireMerchantCookie, requireSameOrigin } from "@/lib/auth/gateway-guard";
+import {
+  clearMerchantForwardingVerifications,
+  listActiveForwardingVerifications,
+} from "@/lib/models/forwarding-verification";
 import { resolveMerchantStatus } from "@/lib/models/merchants";
 
 export const runtime = "nodejs";
@@ -11,7 +14,9 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 export async function GET(request: Request) {
   const guard = await requireMerchantCookie(request);
   if (!guard.ok || !guard.merchantId || !guard.merchant) {
-    return guard.response!;
+    const response = guard.response!;
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   if (resolveMerchantStatus(guard.merchant) !== "approved") {
@@ -31,6 +36,43 @@ export async function GET(request: Request) {
     );
     return NextResponse.json(
       { error: "Could not load forwarding verification status." },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const origin = requireSameOrigin(request);
+  if (!origin.ok) {
+    const response = origin.response!;
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  const guard = await requireMerchantCookie(request);
+  if (!guard.ok || !guard.merchantId || !guard.merchant) {
+    const response = guard.response!;
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+
+  if (resolveMerchantStatus(guard.merchant) !== "approved") {
+    return NextResponse.json(
+      { error: "Merchant account is not approved." },
+      { status: 403, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  try {
+    await clearMerchantForwardingVerifications(guard.merchantId);
+    return NextResponse.json({ ok: true, cleared: true }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    console.error(
+      "[dashboard/forwarding-verification] Failed to clear:",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return NextResponse.json(
+      { error: "Could not clear forwarding verification status." },
       { status: 500, headers: NO_STORE_HEADERS },
     );
   }

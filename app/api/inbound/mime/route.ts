@@ -8,7 +8,11 @@ import {
   parseGoogleForwardingVerificationLink,
 } from "@/lib/inbound/parser";
 import { writeAudit } from "@/lib/models/audit";
-import { saveForwardingVerification } from "@/lib/models/forwarding-verification";
+import {
+  clearMerchantForwardingVerifications,
+  saveForwardingVerification,
+} from "@/lib/models/forwarding-verification";
+import { runAcceptedPaymentPostProcess } from "@/lib/inbound/accepted-post-process";
 import { consumeInboundReplayToken } from "@/lib/models/inbound-tokens";
 import {
   findMerchantByInboxId,
@@ -343,20 +347,21 @@ export async function POST(request: Request) {
       `[inbound/mime] merchant=${merchantId} outcome=accepted paymentId=${insertResult.paymentId} utrLast4=${utrLast4}`,
     );
 
-    // Stage 4: settle the order that is already waiting for this UTR, if any.
-    // The payment is stored at this point, so a failure here must NOT turn into a
-    // 5xx (Mailgun would retry the delivery); the customer-side re-check catches up.
-    let matchOutcome = "skipped";
-    try {
-      const matched = await reconcileInboundPayment(merchantId, parsedFamApp.payment.utr);
-      matchOutcome = matched.outcome === "no_match" ? `no_match:${matched.reason}` : matched.outcome;
-    } catch (error) {
-      matchOutcome = "error";
-      console.error(
-        `[inbound/mime] merchant=${merchantId} reconcile failed: ${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
-    console.info(`[inbound/mime] merchant=${merchantId} reconcile=${matchOutcome}`);
+    // Stage 4: settle the order that is already waiting for this UTR, if any,
+    // and clear any pending Gmail forwarding verification links (both best-effort
+    // so an auxiliary failure never turns an accepted payment into a 5xx retry).
+    const post = await runAcceptedPaymentPostProcess({
+      merchantId,
+      utr: parsedFamApp.payment.utr,
+      reconcile: reconcileInboundPayment,
+      clearVerifications: clearMerchantForwardingVerifications,
+      onError: (stage, message) => {
+        console.error(`[inbound/mime] merchant=${merchantId} ${stage} failed: ${message}`);
+      },
+    });
+    console.info(
+      `[inbound/mime] merchant=${merchantId} reconcile=${post.matchOutcome} verificationCleanup=${post.verificationCleanup}`,
+    );
 
     return NextResponse.json(
       { ok: true, outcome: "accepted", paymentId: insertResult.paymentId },

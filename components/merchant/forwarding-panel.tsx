@@ -12,6 +12,11 @@ import type {
 } from "@/lib/models/gateway-types";
 
 const POLL_INTERVAL_MS = 10_000;
+const AUTO_HIDE_AFTER_OPEN_MS = 2 * 60 * 1000;
+
+function verificationsSignature(items: readonly ForwardingVerificationView[]): string {
+  return items.map((item) => `${item.id}:${item.receivedAt}:${item.expiresAt}`).join("|");
+}
 
 function formatTimestamp(iso: string | null | undefined): string {
   if (!iso) return "Never";
@@ -47,6 +52,10 @@ export function ForwardingPanel({
   const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
   const [address, setAddress] = useState(initialAddress);
   const [verifications, setVerifications] = useState<ForwardingVerificationView[]>(initialVerifications);
+  const [openedAtMs, setOpenedAtMs] = useState<number | null>(null);
+  const [autoHidden, setAutoHidden] = useState(false);
+  const [clearingVerifications, setClearingVerifications] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
@@ -62,8 +71,45 @@ export function ForwardingPanel({
   };
 
   useEffect(() => {
-    setVerifications(initialVerifications);
+    setVerifications((prev) =>
+      verificationsSignature(prev) === verificationsSignature(initialVerifications)
+        ? prev
+        : initialVerifications,
+    );
   }, [initialVerifications]);
+
+  // Reset open/auto-hide state if server clears records or a newer link arrives.
+  useEffect(() => {
+    if (verifications.length === 0) {
+      setOpenedAtMs(null);
+      setAutoHidden(false);
+      setClearError(null);
+      return;
+    }
+    if (openedAtMs !== null) {
+      const latestMs = Math.max(
+        ...verifications.map((item) => {
+          const parsed = Date.parse(item.receivedAt);
+          return Number.isFinite(parsed) ? parsed : 0;
+        }),
+      );
+      if (latestMs > openedAtMs) {
+        setOpenedAtMs(null);
+        setAutoHidden(false);
+      }
+    }
+  }, [verifications, openedAtMs]);
+
+  // Auto-hide the pending verification card 2 minutes after clicking Open verification link.
+  useEffect(() => {
+    if (openedAtMs === null || autoHidden) return;
+    const elapsed = Date.now() - openedAtMs;
+    const remaining = Math.max(0, AUTO_HIDE_AFTER_OPEN_MS - elapsed);
+    const timer = window.setTimeout(() => {
+      setAutoHidden(true);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [openedAtMs, autoHidden]);
 
   useEffect(() => {
     if (!canRotate) return;
@@ -84,7 +130,10 @@ export function ForwardingPanel({
           | { verifications?: ForwardingVerificationView[] }
           | null;
         if (!cancelled && Array.isArray(data?.verifications)) {
-          setVerifications(data.verifications);
+          const next = data.verifications;
+          setVerifications((prev) =>
+            verificationsSignature(prev) === verificationsSignature(next) ? prev : next,
+          );
         }
       } catch {
         // Ignore transient network errors during background polling.
@@ -109,6 +158,29 @@ export function ForwardingPanel({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [canRotate]);
+
+  async function handleClearVerifications() {
+    if (clearingVerifications) return;
+    setClearingVerifications(true);
+    setClearError(null);
+    try {
+      const res = await fetch("/api/dashboard/forwarding-verification", {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setClearError(data.error ?? "Could not dismiss verification notice.");
+        return;
+      }
+      setVerifications([]);
+      setOpenedAtMs(null);
+      setAutoHidden(false);
+    } catch {
+      setClearError("Network error. Please try again.");
+    } finally {
+      setClearingVerifications(false);
+    }
+  }
 
   async function handleRotate() {
     setRotating(true);
@@ -228,14 +300,23 @@ export function ForwardingPanel({
           </div>
         ) : null}
 
-        {verifications.length > 0 ? (
+        {verifications.length > 0 && !autoHidden ? (
           <div className="ds-input space-y-3 border border-accent/40 bg-accent-soft p-3.5" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg">
-                Gmail verification pending
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg">
+                  Gmail verification pending
+                </span>
+                {openedAtMs !== null ? (
+                  <span className="rounded-full border border-line-strong bg-surface px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-fg-muted">
+                    Link opened
+                  </span>
+                ) : null}
+              </div>
               <span className="text-[11px] text-fg-subtle">
-                Link expires in 24 hours
+                {openedAtMs !== null
+                  ? "This card hides in 2 minutes automatically"
+                  : "Link expires in 24 hours"}
               </span>
             </div>
             <div className="space-y-2">
@@ -253,13 +334,33 @@ export function ForwardingPanel({
                       href={safeHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ds-btn inline-flex min-h-10 items-center justify-center bg-accent px-3.5 text-[12.5px] font-medium text-accent-ink transition-opacity hover:opacity-90"
+                      onClick={() => {
+                        setOpenedAtMs(Date.now());
+                        setAutoHidden(false);
+                      }}
+                      className="ds-btn inline-flex min-h-10 items-center justify-center bg-accent px-3.5 text-[12.5px] font-medium text-on-accent transition-colors hover:bg-accent-hover"
                     >
                       Open verification link
                     </a>
                   </div>
                 );
               })}
+            </div>
+            {clearError ? (
+              <p role="alert" className="text-[11.5px] text-danger">
+                {clearError}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleClearVerifications}
+                disabled={clearingVerifications}
+              >
+                {clearingVerifications ? "Clearing…" : "Done, I verified it"}
+              </Button>
             </div>
           </div>
         ) : !confirmation ? (
