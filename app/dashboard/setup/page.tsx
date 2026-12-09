@@ -46,7 +46,7 @@ export default async function DashboardSetupPage() {
         <DashboardPageHeader
           eyebrow="Onboarding A to Z"
           title="Setup guide"
-          description="Apne UPI PAYGATE merchant account ko start se live tak setup karne ke step-by-step instructions."
+          description="Follow these step-by-step instructions to take your UPI PAYGATE merchant account from initial setup to live payments."
           stage="Guide"
         />
         <MerchantAccountRequired feature="setup guide" />
@@ -81,7 +81,7 @@ export default async function DashboardSetupPage() {
       <DashboardPageHeader
         eyebrow="Onboarding A to Z"
         title="Setup guide"
-        description="Account setup se lekar Gmail forwarding, Rs 1 test, aur apni website par live payment integration tak poori guide."
+        description="Complete walkthrough from account security and Gmail forwarding to a Rs 1 test payment and website integration."
         stage={`${progress.completedChecklistCount}/${progress.totalChecklistCount} Done`}
       />
 
@@ -90,10 +90,10 @@ export default async function DashboardSetupPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 id="setup-progress-heading" className="text-[15px] font-semibold text-fg">
-              Aapka current setup status
+              Your current setup status
             </h2>
             <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Neeche diye har step par aapke account ka real database status dikh raha hai.
+              Live checklist loaded directly from your merchant account in the database.
             </p>
           </div>
           <Badge tone={progress.completedChecklistCount === progress.totalChecklistCount ? "solid" : "line"}>
@@ -108,22 +108,22 @@ export default async function DashboardSetupPage() {
             href="/dashboard/settings/upi"
           />
           <CheckLinkTile
-            label="API Key"
+            label="API key"
             done={progress.hasApiKey}
             href="/dashboard/api-key"
           />
           <CheckLinkTile
-            label="2FA Security"
+            label="2FA security"
             done={progress.hasTotpEnabled}
             href="/dashboard/settings#two-factor"
           />
           <CheckLinkTile
-            label="Inbound Mail"
+            label="Inbound mail"
             done={progress.hasInboxAddress}
             href="/dashboard/forwarding"
           />
           <CheckLinkTile
-            label="1+ Paid Order"
+            label="1+ Paid order"
             done={progress.hasPaidOrder}
             href="/dashboard/orders"
           />
@@ -136,7 +136,7 @@ export default async function DashboardSetupPage() {
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Step 1</p>
             <h2 id="step-1-heading" className="text-[15px] font-semibold text-fg">
-              Account checks: UPI ID, API Key aur 2FA
+              Account checks: UPI ID, API key, and 2FA
             </h2>
           </div>
           <StatusPill done={progress.step1Done} />
@@ -145,7 +145,7 @@ export default async function DashboardSetupPage() {
         <ul className="space-y-2.5 text-[13px] text-fg-muted">
           <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3.5 py-2.5">
             <span>
-              <strong className="font-medium text-fg">1.1 UPI ID verify karo:</strong> Jis FamPay/UPI ID par paise aayenge wo set honi chahiye.
+              <strong className="font-medium text-fg">1.1 Verify payout UPI ID:</strong> Confirm the FamPay/UPI ID that will receive customer payments.
             </span>
             <div className="flex items-center gap-2">
               <StatusPill done={progress.hasUpiId} />
@@ -157,7 +157,7 @@ export default async function DashboardSetupPage() {
 
           <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3.5 py-2.5">
             <span>
-              <strong className="font-medium text-fg">1.2 API Key nikaalo:</strong> Server calls ke liye Bearer key copy karke safe rakho.
+              <strong className="font-medium text-fg">1.2 Reveal or rotate API key:</strong> Keep your Bearer API key safely in your server environment variables only.
             </span>
             <div className="flex items-center gap-2">
               <StatusPill done={progress.hasApiKey} />
@@ -169,12 +169,12 @@ export default async function DashboardSetupPage() {
 
           <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3.5 py-2.5">
             <span>
-              <strong className="font-medium text-fg">1.3 Two-factor auth (2FA) on karo:</strong> Sensitive changes (API key rotate, UPI change, webhook) ke liye zaroori hai.
+              <strong className="font-medium text-fg">1.3 Enable two-factor authentication (2FA):</strong> Required step-up protection before sensitive changes.
             </span>
             <div className="flex items-center gap-2">
               <StatusPill done={progress.hasTotpEnabled} />
               <Button href="/dashboard/settings#two-factor" variant="secondary" size="sm">
-                Setup 2FA
+                Set up 2FA
               </Button>
             </div>
           </li>
@@ -187,7 +187,7 @@ export default async function DashboardSetupPage() {
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Step 2</p>
             <h2 id="step-2-heading" className="text-[15px] font-semibold text-fg">
-              Gmail Email Forwarding setup karo
+              Set up Gmail email forwarding
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -201,29 +201,28 @@ export default async function DashboardSetupPage() {
         <div className="space-y-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <code className="ds-input flex min-h-11 min-w-0 flex-1 items-center break-all border border-line bg-surface px-3 py-2 font-mono text-[12px] text-fg">
-              {inboundAddr || "Inbound address abhi assign nahi hua — Email forwarding page kholke check karein"}
+              {inboundAddr || "No inbound address assigned yet — open the Email forwarding page to generate one."}
             </code>
             {inboundAddr ? <CopyButton value={inboundAddr} label="Copy address" copiedLabel="Copied" /> : null}
           </div>
 
           <ol className="space-y-1.5 text-[13px] leading-relaxed text-fg-muted">
             <li>
-              1. Apne Gmail mein jao:{" "}
-              <strong className="font-medium text-fg">Settings &gt; Forwarding and POP/IMAP &gt; Add a forwarding address</strong> par upar wala inbound address paste karo.
+              1. Open <strong className="font-medium text-fg">Gmail &gt; Settings &gt; Forwarding and POP/IMAP &gt; Add a forwarding address</strong> and paste your inbound address above.
             </li>
             <li>
-              2. Google confirmation mail seedhe gateway par aati hai —{" "}
+              2. Google sends its confirmation email to the gateway inbox. Open the{" "}
               <Link href="/dashboard/forwarding" className="text-accent-fg underline underline-offset-4">
                 Email forwarding page
               </Link>{" "}
-              par live verification link/code panel mein dikhega; wahan se link open karke confirm karo.
+              and click the confirmation link (or copy the code) in the live verification panel.
             </li>
             <li>
-              3. Gmail Filter banao: <strong className="font-medium text-fg">From</strong>:{" "}
-              <code className="font-mono text-fg">no-reply@famapp.in</code>,{" "}
-              <strong className="font-medium text-fg">Subject</strong>:{" "}
-              <code className="font-mono text-fg">You received</code>{" "}
-              &gt; <strong className="font-medium text-fg">Forward it to</strong>: apna inbound address.
+              3. Create a Gmail filter matching <strong className="font-medium text-fg">From:</strong>{" "}
+              <code className="font-mono text-fg">no-reply@famapp.in</code> and{" "}
+              <strong className="font-medium text-fg">Subject:</strong>{" "}
+              <code className="font-mono text-fg">You received</code>, and set it to{" "}
+              <strong className="font-medium text-fg">Forward it to</strong> your inbound address.
             </li>
           </ol>
         </div>
@@ -235,11 +234,14 @@ export default async function DashboardSetupPage() {
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Step 3</p>
             <h2 id="step-3-heading" className="text-[15px] font-semibold text-fg">
-              Rs 1 ka test payment karke pipeline check karo
+              Run a Rs 1 test payment
             </h2>
           </div>
           <div className="flex items-center gap-2">
-            <StatusPill done={progress.hasPaidOrder} label={progress.hasPaidOrder ? "Paid order found" : "Pending test"} />
+            <StatusPill
+              done={progress.hasPaidOrder}
+              label={progress.hasPaidOrder ? "Paid order found" : "Pending test"}
+            />
             <Button href="/dashboard/orders" variant="secondary" size="sm">
               Open Orders
             </Button>
@@ -248,22 +250,22 @@ export default async function DashboardSetupPage() {
 
         <ol className="space-y-1.5 text-[13px] leading-relaxed text-fg-muted">
           <li>
-            1. Apne server se <code className="font-mono text-fg">POST {baseUrl}/api/orders</code> par{" "}
-            <code className="font-mono text-fg">amountPaise: 100</code> (Rs 1.00) ke saath order banao.
+            1. Call <code className="font-mono text-fg">POST {baseUrl}/api/orders</code> from your server with{" "}
+            <code className="font-mono text-fg">amountPaise: 100</code> (Rs 1.00).
           </li>
           <li>
-            2. Response mein aaye <code className="font-mono text-fg">checkoutUrl</code> ko browser mein kholo aur apni UPI app se exact Rs 1.00 pay karo.
+            2. Open the returned <code className="font-mono text-fg">checkoutUrl</code> in a browser and pay the exact Rs 1.00 amount using a UPI app.
           </li>
           <li>
-            3. Checkout page par 12-digit UTR submit karo (ek order par maximum 3 attempts allowed hain, order 15 minute mein expire hota hai).
+            3. Enter your 12-digit UTR on the checkout page (maximum 3 submissions allowed per order; orders expire after 15 minutes).
           </li>
           <li>
-            4. Gmail filter FamPay receipt forward karega; UTR + exact paise match hote hi order status{" "}
-            <code className="font-mono text-fg">paid</code> ho jayega aur{" "}
+            4. Once Gmail forwards the FamPay credit receipt and UTR + exact amount match, the order status changes to{" "}
+            <code className="font-mono text-fg">paid</code> on the{" "}
             <Link href="/dashboard/orders" className="text-accent-fg underline underline-offset-4">
               Orders page
-            </Link>{" "}
-            par dikhega.
+            </Link>
+            .
           </li>
         </ol>
       </section>
@@ -273,29 +275,29 @@ export default async function DashboardSetupPage() {
         <header>
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Step 4</p>
           <h2 id="step-4-heading" className="text-[15px] font-semibold text-fg">
-            Website Integration Flow &amp; Code Samples
+            Website integration flow and code samples
           </h2>
           <p className="mt-1 text-[12.5px] text-fg-muted">
-            Sirf real endpoints, real request/response format, aur integer paise logic.
+            Verified endpoints, request/response formats, and integer paise rules matching the live backend.
           </p>
         </header>
 
         <div className="ds-input overflow-x-auto border border-line bg-surface px-3.5 py-3 font-mono text-[11.5px] leading-relaxed text-fg">
-          [Customer Pay Button] ──&gt; [Your Server: POST /api/orders (Bearer Key)] ──&gt; [Redirect checkoutUrl (/pay/id)]
+          [Customer Clicks Pay] ──&gt; [Your Server: POST /api/orders (Bearer Key)] ──&gt; [Redirect to checkoutUrl (/pay/id)]
           <br />
-          &nbsp;&nbsp;──&gt; [User Pays UPI + Submits 12-digit UTR] ──&gt; [Redirect returnUrl] ──&gt; [Your Server: GET /api/orders/id === &quot;paid&quot;]
+          &nbsp;&nbsp;──&gt; [Customer Pays Exact Amount + Submits UTR] ──&gt; [Return URL] ──&gt; [Your Server: GET /api/orders/id === &quot;paid&quot; &amp; exact amountPaise]
         </div>
 
         <div className="grid gap-3 text-[12px] text-fg-muted sm:grid-cols-2">
           <div className="rounded-lg border border-line bg-surface p-3.5 space-y-1.5">
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-              API Rules (Real Contract)
+              API Contract &amp; Amount Rules
             </p>
             <ul className="space-y-1">
-              <li>• Auth: <code className="font-mono text-fg">Authorization: Bearer &lt;API_KEY&gt;</code></li>
-              <li>• Amount: integer paise (<code className="font-mono text-fg">100</code> = Rs 1 se <code className="font-mono text-fg">10000000</code> max)</li>
-              <li>• Order statuses: <code className="font-mono text-fg">pending</code>, <code className="font-mono text-fg">paid</code>, <code className="font-mono text-fg">expired</code></li>
-              <li>• Expiry: <strong className="font-medium text-fg">15 minutes</strong>; max <strong className="font-medium text-fg">3 UTR tries</strong></li>
+              <li>• Auth header: <code className="font-mono text-fg">Authorization: Bearer &lt;API_KEY&gt;</code></li>
+              <li>• Amount unit: integer paise only (<code className="font-mono text-fg">Rs 1 = 100</code>, <code className="font-mono text-fg">Rs 300 = 30000</code>; range <code className="font-mono text-fg">100..10000000</code>)</li>
+              <li>• Matching rule: UTR + exact amount + time window (different amounts stay unmatched)</li>
+              <li>• Statuses: <code className="font-mono text-fg">pending</code>, <code className="font-mono text-fg">paid</code>, <code className="font-mono text-fg">expired</code> (15-min TTL, max 3 UTR tries)</li>
             </ul>
           </div>
 
@@ -320,15 +322,15 @@ export default async function DashboardSetupPage() {
         <header>
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Step 5</p>
           <h2 id="step-5-heading" className="text-[15px] font-semibold text-fg">
-            Go Live Checklist
+            Go live checklist
           </h2>
         </header>
         <ul className="space-y-1.5 text-[13px] text-fg-muted">
-          <li>✓ API key sirf backend <code className="font-mono text-fg">.env</code> mein hai (frontend, NEXT_PUBLIC_*, ya Git mein nahi).</li>
-          <li>✓ Product price hamesha backend DB se aata hai, client request se kabhi nahi.</li>
-          <li>✓ <code className="font-mono text-fg">returnUrl</code> HTTPS par hai aur user ko order fulfill karne se pehle server <code className="font-mono text-fg">GET /api/orders/{"{orderId}"}</code> se <code className="font-mono text-fg">status === &quot;paid&quot;</code> verify karta hai.</li>
-          <li>✓ Duplicate checkout click par same <code className="font-mono text-fg">externalOrderId</code> reuse hota hai (idempotency).</li>
-          <li>✓ 2FA enabled hai aur Rs 1 live order test pass ho chuka hai.</li>
+          <li>✓ API key stays strictly inside server environment variables (never exposed to browser code or git).</li>
+          <li>✓ Product prices are loaded on the server from your database or catalog (never from client input).</li>
+          <li>✓ Return page calls <code className="font-mono text-fg">GET /api/orders/{"{orderId}"}</code> on the server and checks both <code className="font-mono text-fg">status === &quot;paid&quot;</code> and matching <code className="font-mono text-fg">amountPaise</code> before fulfilling.</li>
+          <li>✓ Every checkout reuses a stored <code className="font-mono text-fg">externalOrderId</code> for idempotency so double-clicks never create duplicate orders.</li>
+          <li>✓ Two-factor authentication (2FA) is enabled and both Rs 1 and Rs 300 test checkouts succeeded.</li>
         </ul>
       </section>
 
@@ -341,14 +343,14 @@ export default async function DashboardSetupPage() {
               Copy-paste AI prompt (website integration)
             </h2>
             <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Is prompt ko apne AI coding tool (Cursor / Claude / Antigravity) mein paste karo taaki wo aapki website mein safely payment integrate kare.
+              Paste this prompt into your AI coding assistant to safely integrate UPI PAYGATE into your website.
             </p>
           </div>
           <CopyButton value={aiIntegrationPrompt} label="Copy prompt" copiedLabel="Copied" />
         </header>
 
         <p role="note" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] font-medium text-fg">
-          API key kisi ko mat bhejo, sirf apne .env mein daalo.
+          Security notice: Never send your API key to anyone or paste it into public chats. Add it only to your server&apos;s .env file.
         </p>
 
         <pre className="ds-input max-h-[380px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">
@@ -365,14 +367,14 @@ export default async function DashboardSetupPage() {
               Copy-paste AI prompt (VPS deploy)
             </h2>
             <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Apni website ko Ubuntu VPS par Node LTS, PM2, Nginx, Certbot SSL aur UFW firewall ke saath deploy karne ke liye.
+              Use this prompt to configure an Ubuntu VPS with Node.js LTS, PM2, Nginx, Certbot SSL, and UFW firewall.
             </p>
           </div>
           <CopyButton value={vpsDeployPrompt} label="Copy prompt" copiedLabel="Copied" />
         </header>
 
         <p role="note" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] font-medium text-fg">
-          API key kisi ko mat bhejo, sirf apne .env mein daalo.
+          Security notice: Never send your API key to anyone or paste it into public chats. Add it only to your server&apos;s .env file.
         </p>
 
         <pre className="ds-input max-h-[340px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">
@@ -389,12 +391,12 @@ export default async function DashboardSetupPage() {
           <Badge tone="line">Coming soon</Badge>
         </header>
         <p className="text-[13px] leading-relaxed text-fg-muted">
-          Signed outbound webhook notifications aur automatic retry delivery <strong className="font-medium text-fg">Stage 4b</strong> mein aayengi (jab launch hoga tab ye section expand hoga). Abhi aap{" "}
+          Signed outbound webhooks and automatic delivery retries are scheduled for <strong className="font-medium text-fg">Stage 4b</strong>. You can already store your HTTPS webhook URL on the{" "}
           <Link href="/dashboard/webhook" className="text-accent-fg underline underline-offset-4">
             Webhook page
-          </Link>{" "}
-          par endpoint URL save kar sakte hain, aur return page par payment confirm karne ke liye{" "}
-          <code className="font-mono text-fg">GET {baseUrl}/api/orders/{"{orderId}"}</code> use karein.
+          </Link>
+          , and verify payments server-side via{" "}
+          <code className="font-mono text-fg">GET {baseUrl}/api/orders/{"{orderId}"}</code> in the meantime.
         </p>
       </section>
     </div>

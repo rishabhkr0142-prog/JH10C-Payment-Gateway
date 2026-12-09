@@ -382,7 +382,7 @@ export function PayCheckout({
         ) : null}
 
         <p className="border-t border-line pt-3 text-center text-[11.5px] leading-relaxed text-fg-subtle">
-          Pay only the exact amount. Unofficial gateway, not affiliated with FamPay.
+          Pay the exact amount shown. A different amount will not be matched. Unofficial gateway, not affiliated with FamPay.
         </p>
       </div>
     </div>

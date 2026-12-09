@@ -97,7 +97,7 @@ const BASE_URL = process.env.UPI_PAYGATE_BASE_URL || "${cleanBase}";
 const API_KEY = process.env.UPI_PAYGATE_API_KEY!; // PASTE_YOUR_API_KEY in .env
 
 export async function createGatewayOrder(input: {
-  amountPaise: number; // integer paise: Rs 1 = 100, min 100, max 10000000
+  amountPaise: number; // integer paise only (Rs 1 = 100, Rs 300 = 30000; range 100..10000000)
   externalOrderId: string; // 1-64 chars [A-Za-z0-9_-]
   returnUrl?: string;
   customerNote?: string;
@@ -142,11 +142,12 @@ export async function getGatewayOrderStatus(orderId: string) {
 }`;
 
   const php = `<?php
-// Server-side PHP helper (cURL) — keep UPI_PAYGATE_API_KEY only in server env
+// Server-side PHP helper (cURL) — keep UPI_PAYGATE_API_KEY strictly in server env
 $baseUrl = getenv('UPI_PAYGATE_BASE_URL') ?: '${cleanBase}';
 $apiKey  = getenv('UPI_PAYGATE_API_KEY'); // PASTE_YOUR_API_KEY
 
 function createGatewayOrder(string $baseUrl, string $apiKey, array $payload): array {
+    // $payload['amountPaise'] must be integer paise (Rs 300 = 30000; min 100, max 10000000)
     $ch = curl_init($baseUrl . '/api/orders');
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
@@ -166,7 +167,7 @@ function createGatewayOrder(string $baseUrl, string $apiKey, array $payload): ar
     if ($status < 200 || $status >= 300) {
         throw new RuntimeException($data['error'] ?? ('Order error HTTP ' . $status));
     }
-    return $data; // contains orderId, checkoutUrl, expiresAt, status
+    return $data; // contains orderId, checkoutUrl, expiresAt, status, amountPaise
 }
 
 function getGatewayOrderStatus(string $baseUrl, string $apiKey, string $orderId): array {
@@ -184,7 +185,7 @@ function getGatewayOrderStatus(string $baseUrl, string $apiKey, string $orderId)
     if ($status !== 200) {
         throw new RuntimeException($data['error'] ?? ('Lookup error HTTP ' . $status));
     }
-    return $data; // status: pending | paid | expired
+    return $data; // verify status === 'paid' AND amountPaise === expectedAmountPaise
 }`;
 
   const python = `# Server-side Python helper (requests) — keep API key strictly in server env
@@ -196,7 +197,7 @@ API_KEY = os.environ["UPI_PAYGATE_API_KEY"]  # PASTE_YOUR_API_KEY
 
 def create_gateway_order(amount_paise: int, external_order_id: str, return_url: str | None = None):
     payload = {
-        "amountPaise": int(amount_paise),  # integer paise: Rs 1 = 100 (100..10000000)
+        "amountPaise": int(amount_paise),  # integer paise only: Rs 1 = 100, Rs 300 = 30000 (100..10000000)
         "externalOrderId": external_order_id,  # 1-64 chars [A-Za-z0-9_-]
     }
     if return_url:
@@ -214,7 +215,7 @@ def create_gateway_order(amount_paise: int, external_order_id: str, return_url: 
     data = resp.json()
     if not resp.ok:
         raise RuntimeError(data.get("error", f"Order creation failed ({resp.status_code})"))
-    return data  # includes orderId, checkoutUrl, status, expiresAt
+    return data  # includes orderId, checkoutUrl, status, expiresAt, amountPaise
 
 def get_gateway_order_status(order_id: str):
     resp = requests.get(
@@ -225,7 +226,7 @@ def get_gateway_order_status(order_id: str):
     data = resp.json()
     if not resp.ok:
         raise RuntimeError(data.get("error", f"Order lookup failed ({resp.status_code})"))
-    return data  # status: pending | paid | expired`;
+    return data  # verify status == "paid" and amountPaise matches expectedAmountPaise`;
 
   return { nodeNext, php, python };
 }
@@ -234,67 +235,82 @@ export function buildAiIntegrationPrompt(baseUrl: string): string {
   const cleanBase = resolvePublicBaseUrl({ envSiteUrl: baseUrl });
 
   return `You are integrating UPI PAYGATE payments into my website repository.
-First read my existing project files carefully, identify the framework/language/ORM, and follow its conventions.
+First read my existing project files carefully, identify the framework, package manager, and database, and follow the project's existing conventions.
 
 REAL UPI PAYGATE API CONTRACT (use ONLY these verified endpoints and fields — do not invent any others):
 - Base URL: ${cleanBase}
 - Auth header on merchant server calls: Authorization: Bearer <UPI_PAYGATE_API_KEY>
+- AMOUNT UNIT & DECIMALS RULE (CRITICAL):
+  - All amounts use integer paise (` + "`amountPaise`" + `). Decimals, floats, and numeric strings are rejected with 400.
+  - Conversion: 1 rupee = 100 paise. Concrete examples: Rs 1 = 100, Rs 300 = 30000.
+  - Allowed range: integer from 100 (Rs 1) to 10000000 (Rs 100,000).
+  - Never convert units by guessing or floating-point math. Store catalog prices in integer paise (or multiply integer rupees by 100 cleanly with Math.round only if inputs are validated).
 - Create Order: POST ${cleanBase}/api/orders
-  Request JSON (strict — unknown keys are rejected with 400):
+  Request JSON (strict — unknown fields return 400):
     {
-      "amountPaise": <integer, 100 to 10000000; Rs 1 = 100>,
+      "amountPaise": <integer, 100 to 10000000; example Rs 300 = 30000>,
       "externalOrderId": "<string, 1-64 chars matching ^[A-Za-z0-9_-]+$>",
       "returnUrl": "<optional https URL (http allowed only for localhost)>",
       "customerNote": "<optional string, max 100 chars>"
     }
   Responses:
-    - 201 Created (or 200 OK if same externalOrderId + same amountPaise is retried idempotently):
+    - 201 Created (or 200 OK on idempotent retry with identical externalOrderId and identical amountPaise):
       { "orderId", "externalOrderId", "amountPaise", "status", "expiresAt", "checkoutUrl" }
-    - 400 validation error, 401 bad API key, 403 account suspended/not approved, 409 externalOrderId reused with different amount, 429 rate limited (60/min)
+    - 400 validation error (non-integer, out of range, unknown field, invalid URL)
+    - 401 missing/invalid API key
+    - 403 merchant account suspended or not approved
+    - 409 externalOrderId already exists with a different amountPaise
+    - 429 rate limit exceeded (60/min per merchant, 120/min per IP)
 - Check Order Status (server-to-server): GET ${cleanBase}/api/orders/{orderId}
   Responses:
     - 200 OK: { "orderId", "externalOrderId", "amountPaise", "status": "pending" | "paid" | "expired", "expiresAt", "paidAt", "utr" (present only when status === "paid") }
     - 404 Not Found (also returned for orders belonging to another merchant)
-- Hosted Checkout URL returned by create order: ${cleanBase}/pay/{orderId}
-  - Orders expire after 15 minutes ("expired").
-  - Customers submit their 12-digit UTR on the hosted page (max 3 submissions per order; >3 returns 429).
-  - Signed outbound webhooks (Stage 4b) are COMING SOON and not active yet — always verify payment via GET ${cleanBase}/api/orders/{orderId} on the server.
+- Trigger Verification Re-check (optional helper): POST ${cleanBase}/api/orders/{orderId}/verify
+  Returns { "orderId", "status", "paidAt" } (rate limited).
+- Hosted Checkout Page returned by create order: ${cleanBase}/pay/{orderId}
+  - Orders expire automatically after 15 minutes ("expired").
+  - Customers must pay the exact amount shown on checkout. Payment matching requires UTR + exact amount + valid payment time window — any different amount will not match the order.
+  - Customers can submit their 12-digit UTR at most 3 times per order (4th returns 429).
+  - Signed outbound webhooks (Stage 4b) are COMING SOON and not live yet — always confirm payment from your server using GET ${cleanBase}/api/orders/{orderId}.
 
 TASKS TO IMPLEMENT IN MY PROJECT:
 1. Inspect the codebase and tell me which framework, package manager, and database you detected.
-2. Add/update .env.example (never commit .env, confirm .env* is in .gitignore) with:
+2. Add/update .env.example (verify .env* is in .gitignore and never commit real secrets) with:
    UPI_PAYGATE_BASE_URL="${cleanBase}"
    UPI_PAYGATE_API_KEY="PASTE_YOUR_API_KEY"
-   UPI_PAYGATE_WEBHOOK_SECRET="PASTE_WEBHOOK_SECRET" # Coming soon in Stage 4b (not used yet)
+   UPI_PAYGATE_WEBHOOK_SECRET="PASTE_WEBHOOK_SECRET" # Coming soon in Stage 4b
    SITE_URL="https://YOUR_DOMAIN"
-3. Build a clean server-side payment helper library (createOrder, getOrderStatus) using integer paise math only (never floats) and keeping UPI_PAYGATE_API_KEY strictly on the server (never NEXT_PUBLIC_*, never exposed to client bundles).
+3. Build a clean server-side payment helper library (createOrder, getOrderStatus) using integer paise only (Rs 300 = 30000) and keeping UPI_PAYGATE_API_KEY strictly on the server (never NEXT_PUBLIC_*, never exposed to browser bundles or logs).
 4. Create/update the checkout server endpoint:
-   - Look up product/plan price on the server from DB/catalog (NEVER trust any price/amount sent by the browser).
-   - Generate and persist our local order record first with a unique externalOrderId ([A-Za-z0-9_-]{1,64}) and store the returned gateway orderId + expiresAt + status in our DB so repeat clicks remain idempotent.
-   - Call POST ${cleanBase}/api/orders and redirect the user to checkoutUrl (${cleanBase}/pay/{orderId}).
-5. Build/update the return/success route (configured as returnUrl=${"$"}{SITE_URL}/payment/status?ref=<ourOrderId>):
-   - NEVER trust query params or ?paid=true in the URL.
-   - Always call GET ${cleanBase}/api/orders/{orderId} from the server, verify status === "paid" and amountPaise matches our DB order amount, and fulfill/grant access atomically/idempotently once per order.
-   - Show clear UI states for "pending" (with refresh/re-check button), "paid", and "expired" (15-min timeout -> create new order), plus friendly error handling for network timeouts, 409 conflicts, and 429 rate limits (and note the 3 UTR submission limit on checkout).
-6. Do not put any API key, secret, or real credentials in code, logs, or git.
-7. At the end, give me a concise summary of changed files and exact step-by-step instructions to run a Rs 1 (amountPaise: 100) live test and confirm payment status becomes "paid".`;
+   - Look up the product or plan price strictly on the server from our own database or product catalog. NEVER accept price or amount from the client/browser.
+   - Before calling the gateway, create/store our local order record containing our externalOrderId, productId, expectedAmountPaise, gateway orderId, and status in our database so double-clicks or retries remain idempotent and never create duplicate gateway orders for the same cart/order.
+   - Call POST ${cleanBase}/api/orders and redirect the customer to checkoutUrl (${cleanBase}/pay/{orderId}).
+5. Build/update the return/success route (passed as returnUrl=${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>):
+   - NEVER trust URL query parameters (such as ?paid=true) to mark an order paid.
+   - Always call GET ${cleanBase}/api/orders/{orderId} from the server, verify BOTH status === "paid" AND amountPaise === expectedAmountPaise stored in our database, and fulfill/unlock the purchase once per order only when both match.
+   - Show clear states for "pending" (with a button to re-check status), "paid", and "expired" (after 15 minutes, prompt to start a new checkout), and handle network errors, 409 conflicts, 429 rate limits, and the 3-UTR limit gracefully.
+   - Remind users on our checkout/pre-redirect summary to pay the exact amount shown because mismatched amounts will not match automatically.
+6. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
+7. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
+   - Test A (Rs 1 live test): amountPaise: 100 to verify the full end-to-end payment and reconciliation flow.
+   - Test B (Normal amount test with a dummy Rs 300 product): amountPaise: 30000 (Rs 300 = 30000), confirming the server rejects tampered client prices, stores expectedAmountPaise = 30000, verifies status === "paid" and amountPaise === 30000 before fulfilling, and prevents duplicate orders on retry.`;
 }
 
 export function buildVpsDeployPrompt(): string {
-  return `Help me deploy my Node.js / Next.js website cleanly on a fresh Ubuntu VPS using production security best practices.
+  return `Help me deploy my Node.js / Next.js website safely on a fresh Ubuntu VPS using production security best practices.
 
-PLACEHOLDERS ONLY (ask me or tell me where to fill these — never hardcode real secrets):
+PLACEHOLDERS ONLY (do not hardcode real secrets anywhere — ask me where needed):
 - Domain: YOUR_DOMAIN
 - Server IP: YOUR_SERVER_IP
 - App directory: /var/www/my-app
 - Gateway env vars in .env: UPI_PAYGATE_BASE_URL, UPI_PAYGATE_API_KEY=PASTE_YOUR_API_KEY
 
-GIVE ME EXACT COPY-PASTE COMMANDS AND CONFIG FILES FOR:
-1. System update & Node.js LTS installation (Node 20/22 LTS) + build tools if needed.
-2. Uncomplicated Firewall (ufw): allow OpenSSH and Nginx Full (ports 80/443), block unused ports (do NOT expose Next.js port 3000 publicly).
-3. Cloning repo into /var/www/my-app, creating .env with strict permissions (chmod 600 .env, owned by deploy user, never root-readable world-readable), installing dependencies (npm ci), and running production build (npm run build).
-4. PM2 process manager setup (ecosystem.config.cjs running npm start on 127.0.0.1:3000), auto-restart on crash, pm2 startup + pm2 save for reboot persistence, and log rotation (pm2-logrotate) + commands to check logs without leaking .env secrets.
-5. Nginx reverse proxy server block for YOUR_DOMAIN -> http://127.0.0.1:3000 (with proper proxy headers X-Forwarded-For, X-Forwarded-Proto, Host, websocket/HTTP1.1 support, client_max_body_size), plus nginx -t verification.
-6. Free HTTPS SSL certificate using Certbot (certbot --nginx -d YOUR_DOMAIN) and auto-renewal timer verification.
-7. Zero-downtime/clean update workflow (git pull -> npm ci -> npm run build -> pm2 reload) and automated backup notes for database + .env (encrypted/off-server, never in git).`;
+PROVIDE EXACT COMMANDS AND CONFIG FILES FOR:
+1. System package updates and Node.js LTS installation (Node 20 or 22 LTS).
+2. Firewall setup with UFW: allow OpenSSH and Nginx Full (ports 80 and 443), deny everything else (keep Next.js port 3000 bound to 127.0.0.1 only, never exposed publicly).
+3. Cloning the repository into /var/www/my-app, creating .env with locked-down file permissions (chmod 600 .env, owned by the app deploy user), running npm ci, and running npm run build.
+4. Process management with PM2 (ecosystem.config.cjs running npm start on 127.0.0.1:3000), crash auto-restart, pm2 startup + pm2 save for reboot persistence, pm2-logrotate, and safe log viewing commands that never print secrets.
+5. Nginx reverse proxy configuration for YOUR_DOMAIN forwarding to http://127.0.0.1:3000 (setting Host, X-Forwarded-For, X-Forwarded-Proto, HTTP/1.1 upgrade headers, and reasonable client_max_body_size), plus nginx -t syntax verification.
+6. Free HTTPS SSL certificate via Certbot (certbot --nginx -d YOUR_DOMAIN) and auto-renewal timer check.
+7. Clean update/deploy checklist (git pull -> npm ci -> npm run build -> pm2 reload) and database + .env encrypted/off-site backup recommendations (never store .env in git).`;
 }

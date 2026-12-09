@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   buildAiIntegrationPrompt,
@@ -8,8 +10,11 @@ import {
   resolvePublicBaseUrl,
 } from "../lib/setup/guide-content.ts";
 
-describe("Dashboard setup guide prompts & progress", () => {
-  it("never embeds API keys, 32-byte base64 secrets, webhook hex secrets, or inbound m-... addresses in prompts or snippets", () => {
+const COMMON_HINGLISH_RE =
+  /\b(karo|karein|hai|hain|aapka|aapke|bhejo|daalo|sirf|nahi|kholo|mein|abhi|neeche|dikhega|banega|liye|hoga|hote|karte|chahiye|taaki|jab|se|ka|ki|ke|ko|par|aur|ye|wo|wahi|yahan|wahan|pehla|pehle|baad|sab)\b/i;
+
+describe("Dashboard setup guide prompts, amount rules, English copy & progress", () => {
+  it("never embeds API keys, 32-byte base64 secrets, webhook hex secrets, or inbound m-... addresses", () => {
     const baseUrl = "https://pay.example.in";
     const aiPrompt = buildAiIntegrationPrompt(baseUrl);
     const vpsPrompt = buildVpsDeployPrompt();
@@ -24,13 +29,9 @@ describe("Dashboard setup guide prompts & progress", () => {
     ];
 
     for (const text of generatedTexts) {
-      // No real gateway API keys
       assert.equal(/upg_(?:test|live)_[A-Za-z0-9_-]{8,}/.test(text), false);
-      // No 32-byte base64 secret values (e.g. TOTP_ENC_KEY / AUTH_SECRET)
       assert.equal(/[A-Za-z0-9+/]{43}=/.test(text), false);
-      // No 64-char hex webhook secrets
       assert.equal(/\b[a-f0-9]{64}\b/i.test(text), false);
-      // No merchant inbound inbox addresses
       assert.equal(/m-[a-z0-9]{20}/i.test(text), false);
     }
 
@@ -42,12 +43,16 @@ describe("Dashboard setup guide prompts & progress", () => {
     assert(vpsPrompt.includes("chmod 600 .env"));
   });
 
-  it("references only verified existing API routes in the AI integration prompt", () => {
+  it("references only verified existing endpoints and exact integer paise amount rules", () => {
     const baseUrl = "https://pay.example.in";
     const prompt = buildAiIntegrationPrompt(baseUrl);
 
     const apiMatches = prompt.match(/\/api\/[A-Za-z0-9_/{}-]+/g) ?? [];
-    const allowedApiPaths = new Set(["/api/orders", "/api/orders/{orderId}"]);
+    const allowedApiPaths = new Set([
+      "/api/orders",
+      "/api/orders/{orderId}",
+      "/api/orders/{orderId}/verify",
+    ]);
 
     assert(apiMatches.length > 0);
     for (const matchedPath of apiMatches) {
@@ -57,7 +62,31 @@ describe("Dashboard setup guide prompts & progress", () => {
         `Unexpected non-existent API path in prompt: ${matchedPath}`,
       );
     }
+
     assert(prompt.includes(`${baseUrl}/pay/{orderId}`));
+    assert(prompt.includes("Rs 300 = 30000"));
+    assert(prompt.includes("amountPaise: 30000"));
+    assert(prompt.includes("amountPaise: 100"));
+    assert(prompt.includes("expectedAmountPaise"));
+  });
+
+  it("contains pure English without Hinglish words in generated prompts and Setup guide page", () => {
+    const baseUrl = "https://pay.example.in";
+    const aiPrompt = buildAiIntegrationPrompt(baseUrl);
+    const vpsPrompt = buildVpsDeployPrompt();
+    const snippets = buildIntegrationSnippets(baseUrl);
+
+    assert.equal(COMMON_HINGLISH_RE.test(aiPrompt), false);
+    assert.equal(COMMON_HINGLISH_RE.test(vpsPrompt), false);
+    assert.equal(COMMON_HINGLISH_RE.test(snippets.nodeNext), false);
+    assert.equal(COMMON_HINGLISH_RE.test(snippets.php), false);
+    assert.equal(COMMON_HINGLISH_RE.test(snippets.python), false);
+
+    const pageSource = fs.readFileSync(
+      path.join(process.cwd(), "app", "dashboard", "setup", "page.tsx"),
+      "utf8",
+    );
+    assert.equal(COMMON_HINGLISH_RE.test(pageSource), false);
   });
 
   it("computes setup completion ticks independently per merchant without cross-leakage", () => {
