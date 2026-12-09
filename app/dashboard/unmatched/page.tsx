@@ -40,8 +40,7 @@ export default async function DashboardUnmatchedPage() {
         <DashboardPageHeader
           eyebrow="Reconciliation"
           title="Unmatched payments"
-          description="DKIM-verified FamApp credit emails ingested for your store appear here until matched to an order in Stage 4."
-          stage="Stage 3"
+          description="DKIM-verified FamApp credit receipts saved for your store that could not be matched to an order."
         />
         <MerchantAccountRequired feature="unmatched payments" />
       </div>
@@ -56,23 +55,24 @@ export default async function DashboardUnmatchedPage() {
       <DashboardPageHeader
         eyebrow="Reconciliation"
         title="Unmatched payments"
-        description="DKIM-verified FamApp credit receipts saved for your store. Automatic order matching ships in Stage 4."
-        stage="Stage 3"
+        description="Unmatched payments are DKIM-verified FamApp receipts that could not be matched to an order."
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-        <StatTile label="Unmatched receipts" value={String(payments.length)} />
-        <StatTile label="Mode" value={merchant.mode === "test" ? "Test" : "Live"} />
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+          <StatTile label="Unmatched receipts" value={String(payments.length)} />
+          <StatTile label="Account mode" value={merchant.mode === "test" ? "Test" : "Live"} />
+        </div>
+        <p className="text-[12px] text-fg-muted">
+          Account mode reflects your merchant profile setting ({merchant.mode}); matching runs automatically against forwarded FamApp credit emails.
+        </p>
       </div>
 
       {payments.length === 0 ? (
         <div className="card space-y-4 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-fg">No unmatched payments yet</h2>
-            <Badge tone="line">Stage 3 ready</Badge>
-          </div>
+          <h2 className="text-base font-semibold text-fg">No unmatched payments yet</h2>
           <p className="text-[13.5px] leading-relaxed text-fg-muted">
-            Once FamApp credit receipts are forwarded to your inbound address and pass DKIM checks, they will appear here automatically.
+            Once FamApp credit receipts are forwarded to your inbound address and pass DKIM checks, any receipt not matched to an order appears here.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button href="/dashboard/forwarding" variant="secondary" size="sm" className="w-full sm:w-auto">

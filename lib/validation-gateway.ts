@@ -1,3 +1,4 @@
+import type { OrderLineItem } from "@/lib/models/gateway-types";
 import type { Validated } from "@/lib/validation";
 
 /**
@@ -344,16 +345,31 @@ export interface CreateOrderInput {
   externalOrderId: string;
   returnUrl: string | null;
   customerNote: string;
+  description: string;
+  items: OrderLineItem[];
 }
+
+export const MAX_ORDER_ITEMS = 20;
+export const MAX_ORDER_DESCRIPTION_LENGTH = 140;
+export const MAX_ITEM_NAME_LENGTH = 80;
+export const MAX_ITEM_CATEGORY_LENGTH = 40;
+export const MAX_ITEM_QUANTITY = 999;
 
 const CREATE_ORDER_KEYS = new Set([
   "amountPaise",
   "externalOrderId",
   "returnUrl",
   "customerNote",
+  "description",
+  "items",
 ]);
+const ITEM_KEYS = new Set(["name", "category", "quantity", "unitAmountPaise"]);
 const EXTERNAL_ORDER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const UTR_RE = /^\d{12}$/;
+
+export function stripPlainTextControlChars(value: string): string {
+  return value.replace(/[\x00-\x1F\x7F]/g, " ").replace(/\s+/g, " ").trim();
+}
 
 function isPrivateOrBlockedHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase();
@@ -455,9 +471,108 @@ export function validateCreateOrder(raw: unknown): Validated<CreateOrderInput> {
     if (typeof body.customerNote !== "string") {
       return { ok: false, error: "customerNote must be a string." };
     }
-    customerNote = body.customerNote.replace(/[\r\n\0]/g, " ").trim();
+    customerNote = stripPlainTextControlChars(body.customerNote);
     if (customerNote.length > 100) {
       return { ok: false, error: "customerNote must be 100 characters or fewer." };
+    }
+  }
+
+  let description = "";
+  if (body.description !== undefined && body.description !== null) {
+    if (typeof body.description !== "string") {
+      return { ok: false, error: "description must be a string." };
+    }
+    description = stripPlainTextControlChars(body.description);
+    if (description.length > MAX_ORDER_DESCRIPTION_LENGTH) {
+      return {
+        ok: false,
+        error: `description must be ${MAX_ORDER_DESCRIPTION_LENGTH} characters or fewer.`,
+      };
+    }
+  }
+
+  const items: OrderLineItem[] = [];
+  if (body.items !== undefined && body.items !== null) {
+    if (!Array.isArray(body.items)) {
+      return { ok: false, error: "items must be an array." };
+    }
+    if (body.items.length > MAX_ORDER_ITEMS) {
+      return { ok: false, error: `items can contain at most ${MAX_ORDER_ITEMS} entries.` };
+    }
+
+    let itemsSumPaise = 0;
+    for (let idx = 0; idx < body.items.length; idx += 1) {
+      const rawItem = body.items[idx];
+      if (typeof rawItem !== "object" || rawItem === null || Array.isArray(rawItem)) {
+        return { ok: false, error: `items[${idx}] must be an object.` };
+      }
+      const itemObj = rawItem as Record<string, unknown>;
+      for (const k of Object.keys(itemObj)) {
+        if (!ITEM_KEYS.has(k)) {
+          return { ok: false, error: `Unknown item field: ${k}` };
+        }
+      }
+
+      if (typeof itemObj.name !== "string") {
+        return { ok: false, error: `items[${idx}].name must be a string.` };
+      }
+      const name = stripPlainTextControlChars(itemObj.name);
+      if (!name || name.length > MAX_ITEM_NAME_LENGTH) {
+        return {
+          ok: false,
+          error: `items[${idx}].name must be 1–${MAX_ITEM_NAME_LENGTH} characters.`,
+        };
+      }
+
+      let category = "";
+      if (itemObj.category !== undefined && itemObj.category !== null) {
+        if (typeof itemObj.category !== "string") {
+          return { ok: false, error: `items[${idx}].category must be a string.` };
+        }
+        category = stripPlainTextControlChars(itemObj.category);
+        if (category.length > MAX_ITEM_CATEGORY_LENGTH) {
+          return {
+            ok: false,
+            error: `items[${idx}].category must be ${MAX_ITEM_CATEGORY_LENGTH} characters or fewer.`,
+          };
+        }
+      }
+
+      const quantity = itemObj.quantity;
+      if (
+        typeof quantity !== "number" ||
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        quantity > MAX_ITEM_QUANTITY
+      ) {
+        return {
+          ok: false,
+          error: `items[${idx}].quantity must be an integer between 1 and ${MAX_ITEM_QUANTITY}.`,
+        };
+      }
+
+      const unitAmountPaise = itemObj.unitAmountPaise;
+      if (
+        typeof unitAmountPaise !== "number" ||
+        !Number.isInteger(unitAmountPaise) ||
+        unitAmountPaise < 0 ||
+        unitAmountPaise > 10_000_000
+      ) {
+        return {
+          ok: false,
+          error: `items[${idx}].unitAmountPaise must be an integer >= 0.`,
+        };
+      }
+
+      itemsSumPaise += quantity * unitAmountPaise;
+      items.push({ name, category, quantity, unitAmountPaise });
+    }
+
+    if (itemsSumPaise > amount) {
+      return {
+        ok: false,
+        error: "Items total cannot exceed amountPaise.",
+      };
     }
   }
 
@@ -468,6 +583,8 @@ export function validateCreateOrder(raw: unknown): Validated<CreateOrderInput> {
       externalOrderId: body.externalOrderId,
       returnUrl: returnUrlCheck.value,
       customerNote,
+      description,
+      items,
     },
   };
 }

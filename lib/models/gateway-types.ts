@@ -231,6 +231,13 @@ export interface PaymentDocument {
 export const ORDER_STATUSES = ["pending", "paid", "expired"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export interface OrderLineItem {
+  name: string;
+  category: string;
+  quantity: number;
+  unitAmountPaise: number;
+}
+
 export interface OrderDocument {
   merchantId: string;
   externalOrderId: string;
@@ -238,6 +245,10 @@ export interface OrderDocument {
   upiIdSnapshot?: string;
   /** Snapshot of merchant display name captured at order creation. */
   merchantNameSnapshot?: string;
+  /** Optional plain-text order description shown to the customer (max 140 chars). */
+  description?: string;
+  /** Optional display-only line items; total must not exceed `amountPaise`. */
+  items?: OrderLineItem[];
   /** Exact amount the payer must send, including any unique-amount padding. */
   amountPaise: number;
   /** Merchant-requested amount before padding. */

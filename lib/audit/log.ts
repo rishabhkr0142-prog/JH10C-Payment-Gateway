@@ -189,3 +189,44 @@ export async function queryAuditEvents(
     nextCursor: hasMore && lastDoc ? lastDoc._id.toHexString() : null,
   };
 }
+
+/**
+ * Fetches sanitized, read-only audit events linked to a specific order ID.
+ * Append-only; excludes admin-internal actions for merchant callers.
+ */
+export async function listAuditEventsForOrder(options: {
+  orderId: string;
+  merchantId: string;
+  excludeAdminInternal: boolean;
+  limit?: number;
+}): Promise<SafeAuditLogView[]> {
+  const db = await getDb();
+  const collection = db.collection<AuditLogDocument>(COLLECTIONS.auditLogs);
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), 50);
+
+  const andClauses: Filter<AuditLogDocument>[] = [
+    { merchantId: options.merchantId },
+    {
+      $or: [
+        { targetId: options.orderId },
+        { "meta.orderId": options.orderId },
+        { "details.orderId": options.orderId },
+      ],
+    },
+  ];
+
+  if (options.excludeAdminInternal) {
+    const internalActions = getAdminInternalRawActions();
+    if (internalActions.length > 0) {
+      andClauses.push({ action: { $nin: internalActions } });
+    }
+  }
+
+  const docs = await collection
+    .find({ $and: andClauses })
+    .sort({ _id: -1 })
+    .limit(limit)
+    .toArray();
+
+  return docs.map(toSafeAuditLogView);
+}

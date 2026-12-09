@@ -12,8 +12,17 @@ const CREATE_ORDER_CURL = `curl -X POST ${BRAND.productionUrl}/api/orders \\
   -H "Authorization: Bearer YOUR_MERCHANT_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "amountPaise": 49900,
+    "amountPaise": 30000,
     "externalOrderId": "order_1001",
+    "description": "Pro Plan subscription",
+    "items": [
+      {
+        "name": "Pro Plan",
+        "category": "Subscription",
+        "quantity": 1,
+        "unitAmountPaise": 30000
+      }
+    ],
     "returnUrl": "https://your-store.com/thank-you",
     "customerNote": "Pro Plan"
   }'`;
@@ -74,6 +83,8 @@ export default function DocsPage() {
           <ul className="space-y-1 text-[12.5px] text-fg-muted">
             <li>• <code className="font-mono text-fg">amountPaise</code>: integer <code className="font-mono">100</code> to <code className="font-mono">10000000</code> (required)</li>
             <li>• <code className="font-mono text-fg">externalOrderId</code>: 1–64 chars <code className="font-mono">[A-Za-z0-9_-]</code> (required)</li>
+            <li>• <code className="font-mono text-fg">description</code>: optional plain text summary up to 140 chars</li>
+            <li>• <code className="font-mono text-fg">items</code>: optional display-only array (max 20) of <code className="font-mono">{"{ name, category, quantity, unitAmountPaise }"}</code> whose total must not exceed <code className="font-mono">amountPaise</code></li>
             <li>• <code className="font-mono text-fg">returnUrl</code>: optional <code className="font-mono">https://</code> URL (<code className="font-mono">http://</code> allowed only on localhost)</li>
             <li>• <code className="font-mono text-fg">customerNote</code>: optional note up to 100 chars</li>
           </ul>

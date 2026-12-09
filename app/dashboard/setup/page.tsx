@@ -325,6 +325,15 @@ export default async function DashboardSetupPage() {
           </div>
         </div>
 
+        <div className="rounded-lg border border-line bg-surface p-3.5 text-[12.5px] leading-relaxed text-fg-muted space-y-1.5">
+          <p className="font-medium text-fg">Storefront checkout UI &amp; consent rules</p>
+          <p>
+            Show buyers a clean order summary (item name, quantity, price, and total) without exposing internal field names such as{" "}
+            <code className="font-mono text-fg">amountPaise</code> or debug strings. Keep two unticked checkboxes below your{" "}
+            <strong className="font-medium text-fg">Pay Now</strong> button (Terms &amp; Privacy Policy + Exact-amount notice), keep the button disabled until both are checked, verify both flags on your server with a saved consent timestamp, and attach <code className="font-mono text-fg">description</code> plus <code className="font-mono text-fg">items</code> (with <code className="font-mono text-fg">category</code>) when calling <code className="font-mono text-fg">POST /api/orders</code>.
+          </p>
+        </div>
+
         <SetupCodeTabs snippets={snippets} />
       </section>
 

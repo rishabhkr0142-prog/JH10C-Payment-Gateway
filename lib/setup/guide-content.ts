@@ -103,6 +103,13 @@ const API_KEY = process.env.UPI_PAYGATE_API_KEY!; // PASTE_YOUR_API_KEY in .env
 export async function createGatewayOrder(input: {
   amountPaise: number; // integer paise only (Rs 1 = 100, Rs 300 = 30000; range 100..10000000)
   externalOrderId: string; // 1-64 chars [A-Za-z0-9_-]
+  description?: string; // optional plain-text summary shown to buyer (max 140 chars)
+  items?: Array<{
+    name: string;
+    category?: string;
+    quantity: number;
+    unitAmountPaise: number;
+  }>;
   returnUrl?: string;
   customerNote?: string;
 }) {
@@ -234,13 +241,62 @@ def get_gateway_order_status(order_id: str):
 
   const htmlPopup = `<!-- Include once on your checkout page -->
 <script src="${cleanBase}/checkout.js" defer></script>
-<button id="pay-btn" type="button">Pay Rs 300</button>
+
+<!-- Customer-visible order summary (never show internal field names or debug values) -->
+<section aria-label="Order summary">
+  <h2>Order Summary</h2>
+  <ul>
+    <li>Pro Plan × 1 — Rs 300.00</li>
+  </ul>
+  <p><strong>Total: Rs 300.00</strong></p>
+</section>
+
+<button id="pay-btn" type="button" disabled aria-disabled="true">Pay Now</button>
+
+<div>
+  <input id="consent-terms" type="checkbox" />
+  <label for="consent-terms">
+    I agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>
+  </label>
+</div>
+<div>
+  <input id="consent-exact" type="checkbox" />
+  <label for="consent-exact">
+    I understand I must pay the exact amount shown; a different amount will not be matched
+  </label>
+</div>
 
 <script>
-  document.getElementById("pay-btn").addEventListener("click", async function () {
-    // 1. Ask YOUR backend to create the gateway order with server-side amountPaise (Rs 300 = 30000)
-    const orderRes = await fetch("/create-order", { method: "POST" });
+  const payBtn = document.getElementById("pay-btn");
+  const termsBox = document.getElementById("consent-terms");
+  const exactBox = document.getElementById("consent-exact");
+
+  function syncPayButton() {
+    const ready = Boolean(termsBox.checked && exactBox.checked);
+    payBtn.disabled = !ready;
+    payBtn.setAttribute("aria-disabled", String(!ready));
+  }
+
+  termsBox.addEventListener("change", syncPayButton);
+  exactBox.addEventListener("change", syncPayButton);
+  syncPayButton();
+
+  payBtn.addEventListener("click", async function () {
+    if (!termsBox.checked || !exactBox.checked) return;
+
+    // 1. Send both consent flags; your backend verifies consent, stores consentAt,
+    // computes Rs 300 = 30000 on the server, and sends description + items to POST /api/orders.
+    const orderRes = await fetch("/create-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productId: "pro_plan",
+        acceptedTerms: termsBox.checked,
+        acceptedExactAmount: exactBox.checked
+      })
+    });
     const order = await orderRes.json(); // { orderId, checkoutUrl }
+    if (!orderRes.ok) return;
 
     // 2. Open Razorpay-style popup on desktop (full-page redirect automatically on mobile)
     window.JH10CPay.open({
@@ -344,9 +400,19 @@ REAL ${BRAND.name} API & POPUP CONTRACT (use ONLY these verified endpoints and f
     {
       "amountPaise": <integer, 100 to 10000000; example Rs 300 = 30000>,
       "externalOrderId": "<string, 1-64 chars matching ^[A-Za-z0-9_-]+$>",
+      "description": "<optional plain text order summary, max 140 chars>",
+      "items": [
+        {
+          "name": "<plain text, max 80 chars>",
+          "category": "<optional plain text, max 40 chars>",
+          "quantity": <integer 1-999>,
+          "unitAmountPaise": <integer >= 0>
+        }
+      ],
       "returnUrl": "<optional https URL (http allowed only for localhost)>",
       "customerNote": "<optional string, max 100 chars>"
     }
+  Note on items: items are optional (max 20) and display-only; amountPaise remains the source of truth and any items sum exceeding amountPaise returns 400.
   Responses:
     - 201 Created (or 200 OK on idempotent retry with identical externalOrderId and identical amountPaise):
       { "orderId", "externalOrderId", "amountPaise", "status", "expiresAt", "checkoutUrl" }
@@ -375,22 +441,29 @@ TASKS TO IMPLEMENT IN MY PROJECT:
    UPI_PAYGATE_WEBHOOK_SECRET="PASTE_WEBHOOK_SECRET" # Coming soon in Stage 4b
    SITE_URL="https://YOUR_DOMAIN"
 3. Build a clean server-side payment helper library (createOrder, getOrderStatus) using integer paise only (Rs 300 = 30000) and keeping UPI_PAYGATE_API_KEY strictly on the server (never NEXT_PUBLIC_*, never exposed to browser bundles or logs).
-4. Create/update our checkout creation endpoint:
-   - Look up the product or plan price strictly on the server from our own database or product catalog. NEVER accept price or amount from the client/browser.
-   - Before calling the gateway, create/store our local order record containing our externalOrderId, productId, expectedAmountPaise, gateway orderId, and status in our database so double-clicks or retries remain idempotent and never create duplicate gateway orders for the same cart/order.
-   - Call POST ${cleanBase}/api/orders (passing returnUrl="${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>") and return { orderId, checkoutUrl } to our frontend.
-5. Frontend popup modal checkout (load ${cleanBase}/checkout.js):
+4. Build our checkout UI and consent rules (MANDATORY):
+   - Render a clean customer order summary showing item name, quantity, unit price, and order total in rupees (never show internal field names like ` + "`amountPaise`" + `, database IDs, or developer debug text to buyers).
+   - Place two unticked checkboxes below the "Pay Now" button with properly linked <label for="..."> elements (keyboard accessible):
+     1) "I agree to the Terms and Privacy Policy" (linking to our own Terms and Privacy Policy pages)
+     2) "I understand I must pay the exact amount shown; a different amount will not be matched"
+   - Keep the "Pay Now" button disabled (` + "`disabled`" + ` and ` + "`aria-disabled=\"true\"`" + `) until BOTH checkboxes are ticked.
+5. Create/update our server checkout endpoint:
+   - Require BOTH consent flags (` + "`acceptedTerms === true`" + ` and ` + "`acceptedExactAmount === true`" + `) on the server and return 400 if either is missing (never rely only on client-side disabled buttons). Store a UTC ` + "`consentAt`" + ` timestamp on our local order record.
+   - Look up product or plan prices and line items strictly on the server from our database or catalog. NEVER accept price, item amounts, or amount from the client browser.
+   - Before calling the gateway, create/store our local order record containing our externalOrderId, productId, expectedAmountPaise, consentAt, gateway orderId, and status in our database so double-clicks or retries remain idempotent and never create duplicate gateway orders for the same cart/order.
+   - Call POST ${cleanBase}/api/orders passing server-fixed amountPaise, externalOrderId, description, items (with category), and returnUrl="${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>", then return { orderId, checkoutUrl } to our frontend.
+6. Frontend popup modal checkout (load ${cleanBase}/checkout.js):
    - Call window.JH10CPay.open({ orderId, checkoutUrl, onSuccess, onClose, onFailure }).
    - On desktop (> 640px), checkout.js opens a secure embedded modal iframe without leaving our website; on mobile, checkout.js navigates to checkoutUrl so UPI app deep links work smoothly and then returns the user to returnUrl.
    - Remind me to whitelist our exact website origin (for example https://YOUR_DOMAIN or http://localhost:3000 for local testing) in the ${BRAND.name} dashboard under Settings > Allowed website domains, otherwise the modal iframe will be blocked cleanly by CSP.
-6. Server verification stays the source of truth (CRITICAL):
+7. Server verification stays the source of truth (CRITICAL):
    - Treat the client onSuccess({ orderId }) callback strictly as a UI hint — NEVER mark an order paid in browser JavaScript.
    - Both inside our onSuccess handler (by calling our own backend verify/status route) AND on our returnUrl page (${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>), our server MUST call GET ${cleanBase}/api/orders/{orderId} directly, verify BOTH status === "paid" AND amountPaise === expectedAmountPaise stored in our database, and fulfill/unlock the purchase once per order only when both match.
    - Show clear states for "pending" (with a button to re-check status), "paid", and "expired" (after 15 minutes, prompt to start a new checkout), and handle network errors, 409 conflicts, 429 rate limits, and the 3-UTR limit gracefully.
-7. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
-8. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
+8. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
+9. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
    - Test A (Rs 1 live test): amountPaise: 100 to verify the full end-to-end payment and reconciliation flow.
-   - Test B (Normal amount test with a dummy Rs 300 product): amountPaise: 30000 (Rs 300 = 30000), confirming the server rejects tampered client prices, stores expectedAmountPaise = 30000, confirms popup modal opens on desktop and triggers our backend GET ${cleanBase}/api/orders/{orderId} verification before fulfilling, and prevents duplicate orders on retry.`;
+   - Test B (Normal amount test with a dummy Rs 300 product): amountPaise: 30000 (Rs 300 = 30000), confirming missing consent flags return 400, tampered client prices are ignored, local order stores expectedAmountPaise = 30000 + consentAt, popup opens on desktop and triggers GET ${cleanBase}/api/orders/{orderId} verification before fulfilling, and prevents duplicate orders on retry.`;
 }
 
 export function buildVpsDeployPrompt(): string {

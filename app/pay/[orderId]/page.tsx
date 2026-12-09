@@ -1,8 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
-import { PayCheckout } from "@/components/checkout/pay-checkout";
+import { PayCheckout, type CheckoutUpiAppBadge } from "@/components/checkout/pay-checkout";
 import {
   formatCheckoutDescription,
   sanitizeCheckoutStoreName,
@@ -12,6 +14,7 @@ import { getSiteSettings } from "@/lib/data";
 import { findMerchantById } from "@/lib/models/merchants";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
 import { paiseToUpiAmount } from "@/lib/money";
+import { computeOrderItemsBreakdown } from "@/lib/orders/details-core";
 import { validateSafeReturnUrl } from "@/lib/validation-gateway";
 
 /**
@@ -92,10 +95,28 @@ export default async function PayPage({
     ],
     "Verified Store",
   );
-  const description = formatCheckoutDescription(
-    order.externalOrderId,
-    order.customerNote,
-  );
+  const rawDescription = (order.description ?? "").trim();
+  const description = rawDescription
+    ? rawDescription
+    : formatCheckoutDescription(order.externalOrderId, order.customerNote);
+
+  const breakdown = computeOrderItemsBreakdown(order.items, order.amountPaise);
+
+  const upiAppDir = path.join(process.cwd(), "public", "upi-apps");
+  const resolveAppBadge = (id: string, name: string): CheckoutUpiAppBadge => {
+    const file = `${id}.png`;
+    const exists = fs.existsSync(path.join(upiAppDir, file));
+    return {
+      id,
+      name,
+      src: exists ? `/upi-apps/${file}` : null,
+    };
+  };
+  const upiApps: CheckoutUpiAppBadge[] = [
+    resolveAppBadge("gpay", "GPay"),
+    resolveAppBadge("phonepe", "PhonePe"),
+    resolveAppBadge("paytm", "Paytm"),
+  ];
 
   const upiId = order.upiIdSnapshot || merchant?.upiId || "";
   const amountFormatted = paiseToUpiAmount(order.amountPaise);
@@ -127,6 +148,9 @@ export default async function PayPage({
       externalOrderId={order.externalOrderId}
       storeName={storeName}
       description={description}
+      items={breakdown.items}
+      otherChargesPaise={breakdown.otherChargesPaise}
+      upiApps={upiApps}
       amountPaise={order.amountPaise}
       initialStatus={order.status}
       expiresAt={order.expiresAt}

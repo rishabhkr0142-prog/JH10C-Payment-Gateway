@@ -88,7 +88,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error }, { status: 400, headers: NO_STORE });
   }
 
-  const { amountPaise, externalOrderId, returnUrl, customerNote } = parsed.value;
+  const {
+    amountPaise,
+    externalOrderId,
+    returnUrl,
+    customerNote,
+    description,
+    items,
+  } = parsed.value;
 
   try {
     // Idempotency check before insertion
@@ -133,6 +140,8 @@ export async function POST(request: Request) {
       utrSubmissionsCount: 0,
       returnUrl,
       customerNote,
+      description,
+      items,
       paymentId: null,
       metadata: {},
       testMode: merchant.mode === "test",

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,12 +13,22 @@ import {
 } from "@/lib/checkout/display";
 import type { OrderStatus } from "@/lib/models/gateway-types";
 import { formatPaise } from "@/lib/money";
+import type { ComputedOrderLineItem } from "@/lib/orders/details-core";
+
+export interface CheckoutUpiAppBadge {
+  id: string;
+  name: string;
+  src: string | null;
+}
 
 export interface CheckoutOrderProps {
   orderId: string;
   externalOrderId: string;
   storeName: string;
   description: string;
+  items?: ComputedOrderLineItem[];
+  otherChargesPaise?: number;
+  upiApps?: CheckoutUpiAppBadge[];
   amountPaise: number;
   initialStatus: OrderStatus;
   expiresAt: string;
@@ -46,6 +57,13 @@ export function PayCheckout({
   externalOrderId,
   storeName,
   description,
+  items = [],
+  otherChargesPaise = 0,
+  upiApps = [
+    { id: "gpay", name: "GPay", src: null },
+    { id: "phonepe", name: "PhonePe", src: null },
+    { id: "paytm", name: "Paytm", src: null },
+  ],
   amountPaise,
   initialStatus,
   initialSecondsLeft,
@@ -287,6 +305,41 @@ export function PayCheckout({
           </div>
         </header>
 
+        {/* Clean payer order summary (shown when items are attached) */}
+        {items.length > 0 ? (
+          <div className="rounded-xl border border-line bg-surface p-3 text-[12px]">
+            <ul className="space-y-1.5">
+              {items.map((item, idx) => (
+                <li key={`${item.name}-${idx}`} className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-medium text-fg">
+                      {item.name} × {item.quantity}
+                    </span>
+                    {item.category ? (
+                      <span className="ml-1.5 inline-block rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-subtle">
+                        {item.category}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="shrink-0 tabular-nums text-fg-muted">
+                    {formatPaise(item.lineTotalPaise)}
+                  </span>
+                </li>
+              ))}
+              {otherChargesPaise > 0 ? (
+                <li className="flex items-center justify-between gap-2 text-fg-muted">
+                  <span>Other charges</span>
+                  <span className="tabular-nums">{formatPaise(otherChargesPaise)}</span>
+                </li>
+              ) : null}
+            </ul>
+            <div className="mt-2 flex items-center justify-between border-t border-line pt-2 font-semibold text-fg">
+              <span>Total</span>
+              <span className="tabular-nums">{formatPaise(amountPaise)}</span>
+            </div>
+          </div>
+        ) : null}
+
         {/* Close confirmation prompt inside embed iframe */}
         {isEmbed && confirmCloseOpen ? (
           <div
@@ -407,6 +460,38 @@ export function PayCheckout({
               >
                 Pay with UPI app
               </a>
+
+              <div
+                aria-hidden="true"
+                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2"
+              >
+                <span className="text-[11px] font-medium text-fg-muted">Pay with any UPI app</span>
+                <div className="flex items-center gap-2">
+                  {upiApps.map((app) =>
+                    app.src ? (
+                      <span
+                        key={app.id}
+                        className="inline-flex h-6 items-center justify-center rounded-md border border-line bg-ink px-1.5"
+                      >
+                        <Image
+                          src={app.src}
+                          alt=""
+                          width={40}
+                          height={20}
+                          className="h-4 w-auto object-contain"
+                        />
+                      </span>
+                    ) : (
+                      <span
+                        key={app.id}
+                        className="inline-flex h-6 items-center rounded-md border border-line bg-ink-raised px-2 text-[10.5px] font-medium text-fg-muted"
+                      >
+                        {app.name}
+                      </span>
+                    ),
+                  )}
+                </div>
+              </div>
             </div>
 
             <ol className="space-y-1 rounded-xl border border-line bg-surface p-3 text-[12px] leading-relaxed text-fg-muted">
