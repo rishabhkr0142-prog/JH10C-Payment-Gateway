@@ -43,7 +43,7 @@ export default async function DashboardOrderDetailPage({
 
   const merchantId = merchantIdString(merchant);
   const existing = await findOrderById(id);
-  if (!existing || existing.merchantId !== merchantId) {
+  if (!existing || existing.merchantId !== merchantId || existing.deletedAt) {
     notFound();
   }
 

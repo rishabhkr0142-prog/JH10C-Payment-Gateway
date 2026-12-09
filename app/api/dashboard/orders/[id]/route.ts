@@ -62,7 +62,15 @@ export async function GET(
       );
     }
 
-    if (!isAdminViewer && order.merchantId !== sessionMerchantId) {
+    if (!isAdminViewer && (order.merchantId !== sessionMerchantId || order.deletedAt)) {
+      return NextResponse.json(
+        { error: "Order not found." },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    // Plain DB admins do not see soft-deleted orders; only super_admin can inspect them read-only.
+    if (isAdminViewer && discordRole !== "super_admin" && order.deletedAt) {
       return NextResponse.json(
         { error: "Order not found." },
         { status: 404, headers: NO_STORE_HEADERS },

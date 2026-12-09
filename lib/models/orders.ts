@@ -3,6 +3,11 @@ import "server-only";
 import type { Collection, Filter, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
 import type { OrderDocument, OrderStatus } from "@/lib/models/gateway-types";
+import { isOrderDeletable } from "@/lib/orders/details-core";
+
+const NOT_DELETED_FILTER: Filter<OrderDocument> = {
+  $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
+};
 
 /**
  * Multi-merchant order model (replaces the old single-store schema).
@@ -71,17 +76,20 @@ export async function listOrdersForMerchant(
   options: ListOrdersOptions,
 ): Promise<WithId<OrderDocument>[]> {
   const collection = await ordersCollection();
-  const filter: Filter<OrderDocument> = { merchantId: options.merchantId };
-  if (options.status) filter.status = options.status;
+  const andClauses: Filter<OrderDocument>[] = [
+    { merchantId: options.merchantId },
+    NOT_DELETED_FILTER,
+  ];
+  if (options.status) andClauses.push({ status: options.status });
 
   return collection
-    .find(filter)
+    .find({ $and: andClauses })
     .sort({ createdAt: -1 })
     .limit(Math.min(options.limit ?? 25, 100))
     .toArray();
 }
 
-/** Aggregate revenue figures, in paise. Used by the dashboard. */
+/** Aggregate revenue figures, in paise (excludes soft-deleted orders). Used by the dashboard. */
 export interface MerchantTotals {
   paidCount: number;
   pendingCount: number;
@@ -99,12 +107,12 @@ export async function merchantTotals(merchantId: string): Promise<MerchantTotals
   const [paid, pending, expired, todayPaid] = await Promise.all([
     collection
       .aggregate<{ count: number; total: number }>([
-        { $match: { merchantId, status: "paid" } },
+        { $match: { merchantId, status: "paid", ...NOT_DELETED_FILTER } },
         { $group: { _id: null, count: { $sum: 1 }, total: { $sum: "$amountPaise" } } },
       ])
       .toArray(),
-    collection.countDocuments({ merchantId, status: "pending" }),
-    collection.countDocuments({ merchantId, status: "expired" }),
+    collection.countDocuments({ merchantId, status: "pending", ...NOT_DELETED_FILTER }),
+    collection.countDocuments({ merchantId, status: "expired", ...NOT_DELETED_FILTER }),
     collection
       .aggregate<{ total: number }>([
         {
@@ -112,6 +120,7 @@ export async function merchantTotals(merchantId: string): Promise<MerchantTotals
             merchantId,
             status: "paid",
             paidAt: { $gte: startOfToday.toISOString() },
+            ...NOT_DELETED_FILTER,
           },
         },
         { $group: { _id: null, total: { $sum: "$amountPaise" } } },
@@ -214,19 +223,27 @@ export interface AdminOrderView {
   paidAt: string | null;
   utrLast4: string | null;
   testMode: boolean;
+  deletedAt: string | null;
 }
 
 /** Read-only non-secret order view for `admin` and `super_admin`. */
 export async function listOrdersForAdmin(options: {
   status?: string;
   limit?: number;
+  includeDeleted?: boolean;
 } = {}): Promise<AdminOrderView[]> {
   const collection = await ordersCollection();
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
-  const filter: Record<string, unknown> = {};
-  if (options.status && ["pending", "paid", "expired"].includes(options.status)) {
-    filter.status = options.status;
+  const andClauses: Filter<OrderDocument>[] = [];
+  if (!options.includeDeleted) {
+    andClauses.push(NOT_DELETED_FILTER);
   }
+  if (options.status && ["pending", "paid", "expired"].includes(options.status)) {
+    andClauses.push({ status: options.status as OrderStatus });
+  }
+  const filter: Filter<OrderDocument> =
+    andClauses.length === 0 ? {} : andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+
   const docs = await collection.find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
   return docs.map((doc) => {
     const rawUtr = doc.utr ?? doc.submittedUtr ?? null;
@@ -242,6 +259,121 @@ export async function listOrdersForAdmin(options: {
       paidAt: doc.paidAt ?? null,
       utrLast4: rawUtr ? rawUtr.slice(-4) : null,
       testMode: Boolean(doc.testMode),
+      deletedAt: doc.deletedAt ? new Date(doc.deletedAt).toISOString() : null,
     };
   });
+}
+
+export interface BulkDeleteSkippedItem {
+  id: string;
+  reason: string;
+}
+
+export interface BulkDeleteResult {
+  deleted: string[];
+  skipped: BulkDeleteSkippedItem[];
+}
+
+/**
+ * Atomically soft-deletes eligible (`status === "expired"` and not yet deleted)
+ * orders belonging to `merchantId`. Foreign IDs report the exact same `"not_found"`
+ * reason as missing IDs so existence is never leaked.
+ */
+export async function bulkSoftDeleteExpiredOrders(options: {
+  orderIds: string[];
+  merchantId: string;
+  deletedBy: string;
+}): Promise<BulkDeleteResult> {
+  const { ObjectId } = await import("mongodb");
+  const collection = await ordersCollection();
+
+  const uniqueIds = Array.from(new Set(options.orderIds.map((id) => id.trim()).filter(Boolean)));
+  const validObjectIds = uniqueIds
+    .filter((id) => ObjectId.isValid(id))
+    .map((id) => new ObjectId(id));
+
+  const existingDocs =
+    validObjectIds.length > 0
+      ? await collection
+          .find({ _id: { $in: validObjectIds } })
+          .toArray()
+      : [];
+
+  const docById = new Map(existingDocs.map((doc) => [doc._id.toHexString(), doc]));
+  const skipped: BulkDeleteSkippedItem[] = [];
+  const candidateIds: string[] = [];
+
+  for (const id of uniqueIds) {
+    const doc = docById.get(id);
+    if (!doc || doc.merchantId !== options.merchantId) {
+      skipped.push({ id, reason: "not_found" });
+      continue;
+    }
+    if (doc.deletedAt !== null && doc.deletedAt !== undefined) {
+      skipped.push({ id, reason: "already_deleted" });
+      continue;
+    }
+    if (!isOrderDeletable(doc)) {
+      skipped.push({
+        id,
+        reason: doc.status === "paid" ? "paid_order" : "pending_order",
+      });
+      continue;
+    }
+    candidateIds.push(id);
+  }
+
+  if (candidateIds.length === 0) {
+    return { deleted: [], skipped };
+  }
+
+  const candidateObjectIds = candidateIds.map((id) => new ObjectId(id));
+  const deleteNow = new Date();
+
+  const updateRes = await collection.updateMany(
+    {
+      _id: { $in: candidateObjectIds },
+      merchantId: options.merchantId,
+      status: "expired",
+      deletedAt: null,
+    },
+    {
+      $set: {
+        deletedAt: deleteNow,
+        deletedBy: options.deletedBy,
+      },
+    },
+  );
+
+  // Fast path: every eligible candidate won the atomic conditional update.
+  if (updateRes.modifiedCount === candidateIds.length) {
+    return { deleted: candidateIds, skipped };
+  }
+
+  // Concurrent race occurred between read and updateMany: inspect exact final state per candidate.
+  const afterDocs = await collection
+    .find({ _id: { $in: candidateObjectIds }, merchantId: options.merchantId })
+    .toArray();
+  const afterMap = new Map(afterDocs.map((d) => [d._id.toHexString(), d]));
+  const deleted: string[] = [];
+
+  for (const id of candidateIds) {
+    const doc = afterMap.get(id);
+    if (!doc) {
+      skipped.push({ id, reason: "not_found" });
+      continue;
+    }
+    const deletedMs = doc.deletedAt ? new Date(doc.deletedAt).getTime() : null;
+    if (deletedMs === deleteNow.getTime()) {
+      deleted.push(id);
+    } else if (doc.status === "paid") {
+      skipped.push({ id, reason: "paid_order" });
+    } else if (doc.status === "pending") {
+      skipped.push({ id, reason: "pending_order" });
+    } else {
+      skipped.push({ id, reason: "already_deleted" });
+    }
+  }
+
+  return { deleted, skipped };
 }

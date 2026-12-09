@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = [
   "order.created",
   "order.utr_submitted",
   "order.paid",
+  "order.bulk_deleted",
   "admin.created",
   "admin.removed",
   "merchant.access_granted",
@@ -94,6 +95,7 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "order.created": { label: "Order created", group: "orders" },
   "order.utr_submitted": { label: "Customer UTR submitted", group: "orders" },
   "order.paid": { label: "Order marked paid", group: "orders" },
+  "order.bulk_deleted": { label: "Expired orders deleted", group: "orders" },
 
   "admin.created": { label: "Admin added", group: "admin", adminOnly: true },
   "admin.removed": { label: "Admin removed", group: "admin", adminOnly: true },
@@ -166,6 +168,9 @@ export const ALLOWED_META_KEYS = new Set<string>([
   "cleared",
   "rotated",
   "count",
+  "deletedCount",
+  "skippedCount",
+  "orderIds",
 ]);
 
 const FORBIDDEN_SECRET_PATTERNS = [

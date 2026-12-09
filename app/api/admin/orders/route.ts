@@ -19,7 +19,11 @@ export async function GET(request: Request) {
   const limit = Number(url.searchParams.get("limit") ?? "50") || 50;
 
   try {
-    const orders = await listOrdersForAdmin({ status, limit });
+    const orders = await listOrdersForAdmin({
+      status,
+      limit,
+      includeDeleted: guard.role === "super_admin",
+    });
     return NextResponse.json({ orders }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     log.error("admin/orders", "Failed to list orders", error);

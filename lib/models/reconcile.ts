@@ -76,7 +76,7 @@ async function settle(
 
   try {
     const paid = await orders.findOneAndUpdate(
-      { _id: order._id, status: "pending" },
+      { _id: order._id, status: "pending", deletedAt: null },
       {
         $set: {
           status: "paid",
@@ -121,7 +121,7 @@ async function settle(
 /** Trigger A: the customer just submitted (or re-checks) a UTR for this order. */
 export async function reconcileOrder(orderId: string): Promise<ReconcileOutcome> {
   const order = await findOrderById(orderId);
-  if (!order) return { outcome: "no_match", reason: "order_not_found" };
+  if (!order || order.deletedAt) return { outcome: "no_match", reason: "order_not_found" };
   if (order.status === "paid") return { outcome: "already_paid", orderId };
 
   const submitted = (order.submittedUtr ?? "").trim();
@@ -149,6 +149,7 @@ export async function reconcileInboundPayment(
     {
       merchantId,
       status: "pending",
+      deletedAt: null,
       submittedUtr: utr,
       amountPaise: payment.amountPaise,
     },

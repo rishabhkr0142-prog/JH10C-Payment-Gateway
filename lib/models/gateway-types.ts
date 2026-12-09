@@ -269,6 +269,9 @@ export interface OrderDocument {
   metadata: Record<string, string>;
   /** True when the order was flipped to paid via the dashboard test button. */
   testMode: boolean;
+  /** Soft delete timestamp (only eligible expired orders); hidden from merchant UI/stats. */
+  deletedAt?: Date | null;
+  deletedBy?: string | null;
 }
 
 export interface AuditLogDocument {

@@ -33,6 +33,20 @@ export interface SafeOrderDetailView {
   expiresAt: string;
   paidAt: string | null;
   utrSubmittedAt: string | null;
+  deletedAt: string | null;
+}
+
+export const MAX_BULK_DELETE_ORDER_IDS = 100;
+
+/**
+ * Shared eligibility rule for both UI and server API:
+ * only expired orders without `deletedAt` can ever be soft-deleted.
+ */
+export function isOrderDeletable(order: {
+  status: OrderStatus | string;
+  deletedAt?: Date | string | null;
+}): boolean {
+  return order.status === "expired" && (order.deletedAt === null || order.deletedAt === undefined);
 }
 
 export interface OrderItemsBreakdown {
@@ -131,5 +145,6 @@ export function toSafeOrderDetailView(
     expiresAt: order.expiresAt,
     paidAt: order.paidAt ?? null,
     utrSubmittedAt: order.utrSubmittedAt ?? null,
+    deletedAt: order.deletedAt ? new Date(order.deletedAt).toISOString() : null,
   };
 }

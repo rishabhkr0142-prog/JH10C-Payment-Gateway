@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdminSession } from "@/lib/auth/guard";
+import { getRole } from "@/lib/auth/roles";
 import { listOrdersForAdmin } from "@/lib/models/orders";
 import { listPaymentsForAdmin } from "@/lib/models/payments";
 import { formatPaise } from "@/lib/money";
@@ -27,10 +28,11 @@ function formatTime(iso: string | null | undefined): string {
 }
 
 export default async function AdminPaymentsPage() {
-  await requireAdminSession("/admin/payments");
+  const session = await requireAdminSession("/admin/payments");
+  const role = await getRole(session);
 
   const [orders, unmatchedPayments] = await Promise.all([
-    listOrdersForAdmin({ limit: 40 }),
+    listOrdersForAdmin({ limit: 40, includeDeleted: role === "super_admin" }),
     listPaymentsForAdmin({ limit: 40 }),
   ]);
 
@@ -77,7 +79,12 @@ export default async function AdminPaymentsPage() {
                     </td>
                     <td className="py-2.5 pr-4 font-mono text-fg">{formatPaise(order.amountPaise)}</td>
                     <td className="py-2.5 pr-4">
-                      <Badge tone={order.status === "paid" ? "solid" : "line"}>{order.status}</Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={order.status === "paid" ? "solid" : "line"}>{order.status}</Badge>
+                        {order.deletedAt ? (
+                          <Badge tone="line">Soft deleted</Badge>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="py-2.5 pr-4 font-mono text-fg-muted">
                       {order.utrLast4 ? `••••${order.utrLast4}` : "—"}
