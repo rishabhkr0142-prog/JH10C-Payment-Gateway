@@ -5,7 +5,6 @@ import { describe, it } from "node:test";
 import {
   buildAiIntegrationPrompt,
   buildIntegrationSnippets,
-  buildVpsDeployPrompt,
   computeSetupProgress,
   resolvePublicBaseUrl,
 } from "../lib/setup/guide-content.ts";
@@ -17,12 +16,10 @@ describe("Dashboard setup guide prompts, amount rules, English copy & progress",
   it("never embeds API keys, 32-byte base64 secrets, webhook hex secrets, or inbound m-... addresses", () => {
     const baseUrl = "https://pay.example.in";
     const aiPrompt = buildAiIntegrationPrompt(baseUrl);
-    const vpsPrompt = buildVpsDeployPrompt();
     const snippets = buildIntegrationSnippets(baseUrl);
 
     const generatedTexts = [
       aiPrompt,
-      vpsPrompt,
       snippets.nodeNext,
       snippets.php,
       snippets.python,
@@ -38,9 +35,6 @@ describe("Dashboard setup guide prompts, amount rules, English copy & progress",
     assert(aiPrompt.includes("PASTE_YOUR_API_KEY"));
     assert(aiPrompt.includes("PASTE_WEBHOOK_SECRET"));
     assert(aiPrompt.includes(baseUrl));
-    assert(vpsPrompt.includes("YOUR_DOMAIN"));
-    assert(vpsPrompt.includes("YOUR_SERVER_IP"));
-    assert(vpsPrompt.includes("chmod 600 .env"));
   });
 
   it("references only verified existing endpoints and exact integer paise amount rules", () => {
@@ -73,11 +67,9 @@ describe("Dashboard setup guide prompts, amount rules, English copy & progress",
   it("contains pure English without Hinglish words in generated prompts and Setup guide page", () => {
     const baseUrl = "https://pay.example.in";
     const aiPrompt = buildAiIntegrationPrompt(baseUrl);
-    const vpsPrompt = buildVpsDeployPrompt();
     const snippets = buildIntegrationSnippets(baseUrl);
 
     assert.equal(COMMON_HINGLISH_RE.test(aiPrompt), false);
-    assert.equal(COMMON_HINGLISH_RE.test(vpsPrompt), false);
     assert.equal(COMMON_HINGLISH_RE.test(snippets.nodeNext), false);
     assert.equal(COMMON_HINGLISH_RE.test(snippets.php), false);
     assert.equal(COMMON_HINGLISH_RE.test(snippets.python), false);
@@ -87,6 +79,8 @@ describe("Dashboard setup guide prompts, amount rules, English copy & progress",
       "utf8",
     );
     assert.equal(COMMON_HINGLISH_RE.test(pageSource), false);
+    assert.equal(pageSource.includes("VPS deploy"), false);
+    assert.equal(pageSource.includes("Production Server"), false);
   });
 
   it("computes setup completion ticks independently per merchant without cross-leakage", () => {

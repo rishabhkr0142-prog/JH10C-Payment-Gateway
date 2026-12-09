@@ -3,10 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { BRAND, normalizeLegacyBrandText } from "../lib/brand.ts";
-import {
-  buildAiIntegrationPrompt,
-  buildVpsDeployPrompt,
-} from "../lib/setup/guide-content.ts";
+import { buildAiIntegrationPrompt } from "../lib/setup/guide-content.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -90,13 +87,9 @@ describe("JH10CPAY.ONLINE brand rebrand", () => {
 
   it("rebrands generated AI prompts while keeping endpoints, Rs 300 = 30000, and UPI_PAYGATE_* env names", () => {
     const integration = buildAiIntegrationPrompt(BRAND.productionUrl);
-    const vps = buildVpsDeployPrompt();
 
     assert.equal(integration.includes("JH10CPAY.ONLINE"), true);
-    assert.equal(vps.includes("JH10CPAY.ONLINE"), true);
-
     assert.equal(/\bUPI\s*PAYGATE\b/i.test(integration), false);
-    assert.equal(/\bUPI\s*PAYGATE\b/i.test(vps), false);
 
     assert.equal(integration.includes("POST https://jh10cpay.online/api/orders"), true);
     assert.equal(integration.includes("GET https://jh10cpay.online/api/orders/{orderId}"), true);

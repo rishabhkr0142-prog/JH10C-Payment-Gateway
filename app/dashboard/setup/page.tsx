@@ -21,7 +21,6 @@ import { merchantTotals } from "@/lib/models/orders";
 import {
   buildAiIntegrationPrompt,
   buildIntegrationSnippets,
-  buildVpsDeployPrompt,
   computeSetupProgress,
   resolvePublicBaseUrl,
 } from "@/lib/setup/guide-content";
@@ -77,7 +76,6 @@ export default async function DashboardSetupPage() {
   const inboundAddr = forwardingAddress(merchant.inboxId);
   const snippets = buildIntegrationSnippets(baseUrl);
   const aiIntegrationPrompt = buildAiIntegrationPrompt(baseUrl);
-  const vpsDeployPrompt = buildVpsDeployPrompt();
 
   return (
     <div className="space-y-6">
@@ -376,30 +374,6 @@ export default async function DashboardSetupPage() {
 
         <pre className="ds-input max-h-[380px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">
           <code>{aiIntegrationPrompt}</code>
-        </pre>
-      </section>
-
-      {/* Copy-paste AI Prompt: Ubuntu VPS Deploy */}
-      <section className="card space-y-3 p-5" aria-labelledby="vps-prompt-heading">
-        <header className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">Production Server</p>
-            <h2 id="vps-prompt-heading" className="text-[15px] font-semibold text-fg">
-              Copy-paste AI prompt (VPS deploy)
-            </h2>
-            <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Use this prompt to configure an Ubuntu VPS with Node.js LTS, PM2, Nginx, Certbot SSL, and UFW firewall.
-            </p>
-          </div>
-          <LiquidCopy value={vpsDeployPrompt} label="Copy prompt" copiedLabel="Copied" />
-        </header>
-
-        <p role="note" className="ds-input border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] font-medium text-fg">
-          Security notice: Never send your API key to anyone or paste it into public chats. Add it only to your server&apos;s .env file.
-        </p>
-
-        <pre className="ds-input max-h-[340px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">
-          <code>{vpsDeployPrompt}</code>
         </pre>
       </section>
 
