@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { requireAdminSession } from "@/lib/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { MerchantsManager } from "@/components/admin/merchants-manager";
 import { queryAdminMerchants } from "@/lib/models/merchants";
@@ -10,7 +11,10 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminMerchantsPage() {
-  const initialData = await queryAdminMerchants({ status: "all", page: 1, pageSize: 15 });
+  const [session, initialData] = await Promise.all([
+    requireAdminSession("/admin/merchants"),
+    queryAdminMerchants({ status: "all", page: 1, pageSize: 15 }),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -23,7 +27,7 @@ export default async function AdminMerchantsPage() {
         </p>
       </div>
 
-      <MerchantsManager initialData={initialData} />
+      <MerchantsManager initialData={initialData} viewerRole={session.systemRole} />
     </div>
   );
 }

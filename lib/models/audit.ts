@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Collection, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
-import type { AuditLogDocument } from "@/lib/models/gateway-types";
+import type { AuditLogDocument, SystemRole } from "@/lib/models/gateway-types";
 
 /**
  * Audit log.
@@ -19,7 +19,10 @@ export async function auditLogsCollection(): Promise<Collection<AuditLogDocument
 
 export interface AuditInput {
   actor: string;
+  actorId?: string;
+  role?: SystemRole | "user" | "system";
   action: string;
+  targetId?: string | null;
   merchantId?: string | null;
   details?: Record<string, unknown>;
   ip?: string;
@@ -28,13 +31,18 @@ export interface AuditInput {
 export async function writeAudit(input: AuditInput): Promise<void> {
   try {
     const collection = await auditLogsCollection();
+    const now = new Date().toISOString();
     await collection.insertOne({
       actor: input.actor.slice(0, 120),
+      actorId: (input.actorId ?? input.actor).slice(0, 120),
+      ...(input.role ? { role: input.role } : {}),
       action: input.action.slice(0, 80),
+      targetId: input.targetId !== undefined ? input.targetId : (input.merchantId ?? null),
       merchantId: input.merchantId ?? null,
       details: input.details ?? {},
       ip: (input.ip ?? "unknown").slice(0, 64),
-      createdAt: new Date().toISOString(),
+      time: now,
+      createdAt: now,
     });
   } catch (error) {
     console.error("[audit] Failed to write audit log:", error);

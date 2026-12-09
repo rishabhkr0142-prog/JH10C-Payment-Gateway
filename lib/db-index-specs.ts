@@ -234,6 +234,19 @@ export const INDEX_SPECS: IndexSpec[] = [
     keys: { expiresAt: 1 },
     expireAfterSeconds: 0,
   },
+
+  // ------------------------------------------------------------------- admins
+  {
+    collection: "admins",
+    name: "admin_user_id_unique",
+    keys: { userId: 1 },
+    unique: true,
+  },
+  {
+    collection: "admins",
+    name: "admin_disabled_created",
+    keys: { disabledAt: 1, createdAt: -1 },
+  },
 ];
 
 /** Idempotent: `createIndex` is a no-op when an identical index already exists,

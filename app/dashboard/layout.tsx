@@ -13,8 +13,9 @@ import {
   syncMerchantPendingUpi,
   toMerchantView,
 } from "@/lib/models/merchants";
-import { getAuthSession } from "@/lib/auth/guard";
+import { getAuthSession, getSessionRole } from "@/lib/auth/guard";
 import { discordAvatarUrl } from "@/lib/auth/token";
+import { isAdminOrSuperRole } from "@/lib/auth/roles";
 import type { Viewer } from "@/lib/auth/client";
 import { getSiteSettings } from "@/lib/data";
 
@@ -60,6 +61,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   const merchantStatus = merchant ? resolveMerchantStatus(merchant) : null;
+  const systemRole = discordSession ? await getSessionRole(discordSession) : "merchant";
+  const isAdmin = isAdminOrSuperRole(systemRole);
 
   const viewer: Viewer = discordSession
     ? {
@@ -67,7 +70,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         username: discordSession.username,
         avatar: discordSession.avatar,
         avatarUrl: discordAvatarUrl(discordSession.discordId, discordSession.avatar),
-        role: discordSession.role,
+        role: isAdmin ? "admin" : "user",
+        systemRole,
       }
     : {
         discordId: merchantIdString(merchant!),
@@ -75,17 +79,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
         avatar: null,
         avatarUrl: "",
         role: "user",
+        systemRole: "merchant",
       };
 
   const roleLabel = merchant
     ? merchantStatus === "approved"
-      ? discordSession?.role === "admin"
-        ? "Owner · Merchant"
-        : "Merchant"
+      ? systemRole === "super_admin"
+        ? "Super admin · Merchant"
+        : systemRole === "admin"
+          ? "Admin · Merchant"
+          : "Merchant"
       : `Merchant · ${merchantStatus}`
-    : discordSession?.role === "admin"
-      ? "Owner · Admin"
-      : "Discord member";
+    : systemRole === "super_admin"
+      ? "Super admin"
+      : systemRole === "admin"
+        ? "Admin"
+        : "Discord member";
 
   return (
     <ConsoleShell

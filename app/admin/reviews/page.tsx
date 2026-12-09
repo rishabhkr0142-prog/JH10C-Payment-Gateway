@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { requireAdminSession } from "@/lib/auth/guard";
 import { ReviewsModerator } from "@/components/admin/reviews-moderator";
 import { getAdminReviews } from "@/lib/data";
 
@@ -6,7 +7,10 @@ export const metadata: Metadata = { title: "Reviews" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminReviewsPage() {
-  const reviews = await getAdminReviews();
+  const [session, reviews] = await Promise.all([
+    requireAdminSession("/admin/reviews"),
+    getAdminReviews(),
+  ]);
 
   return (
     <div className="space-y-5">
@@ -18,7 +22,7 @@ export default async function AdminReviewsPage() {
         </p>
       </div>
 
-      <ReviewsModerator initialReviews={reviews} />
+      <ReviewsModerator initialReviews={reviews} viewerRole={session.systemRole} />
     </div>
   );
 }

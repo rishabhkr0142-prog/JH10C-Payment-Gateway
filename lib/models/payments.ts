@@ -119,3 +119,40 @@ export async function countUnmatchedPayments(merchantId: string): Promise<number
     status: { $in: ["unmatched", "unclaimed"] },
   });
 }
+
+export interface AdminPaymentView {
+  id: string;
+  merchantId: string;
+  utrLast4: string;
+  amountPaise: number;
+  paymentTimeUtc: string;
+  status: string;
+  timeMismatch: boolean;
+  createdAt: string;
+}
+
+/** Read-only non-secret payment receipts view for `admin` and `super_admin`. */
+export async function listPaymentsForAdmin(options: {
+  status?: string;
+  limit?: number;
+} = {}): Promise<AdminPaymentView[]> {
+  const collection = await paymentsCollection();
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+  const filter: Record<string, unknown> = {};
+  if (options.status && ["unmatched", "unclaimed", "unverified", "claimed"].includes(options.status)) {
+    filter.status = options.status;
+  } else {
+    filter.status = { $in: ["unmatched", "unclaimed"] };
+  }
+  const docs = await collection.find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
+  return docs.map((doc) => ({
+    id: doc._id.toHexString(),
+    merchantId: doc.merchantId,
+    utrLast4: doc.utr ? doc.utr.slice(-4) : "",
+    amountPaise: doc.amountPaise,
+    paymentTimeUtc: doc.paymentTimeUtc ?? doc.receivedAt ?? doc.createdAt ?? "",
+    status: doc.status,
+    timeMismatch: Boolean(doc.timeMismatch),
+    createdAt: doc.createdAt ?? "",
+  }));
+}

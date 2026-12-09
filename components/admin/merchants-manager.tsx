@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { inputClass, textareaClass } from "@/components/admin/form-controls";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import type { AdminMerchantView, MerchantStatus } from "@/lib/models/gateway-types";
 import type { AdminMerchantsQueryResult } from "@/lib/models/merchants";
 import type { AdminMerchantAction } from "@/lib/validation-gateway";
@@ -43,8 +44,16 @@ function statusBadgeTone(status: MerchantStatus): "solid" | "line" | "quiet" {
   return "quiet";
 }
 
-export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQueryResult }) {
+export function MerchantsManager({
+  initialData,
+  viewerRole = "super_admin",
+}: {
+  initialData: AdminMerchantsQueryResult;
+  viewerRole?: "super_admin" | "admin";
+}) {
   const router = useRouter();
+  const isSuperAdmin = viewerRole === "super_admin";
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const [data, setData] = useState<AdminMerchantsQueryResult>(initialData);
   const [statusFilter, setStatusFilter] = useState<FilterStatus>("all");
@@ -186,15 +195,41 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
     setConfirmState({ ...confirmState, submitting: true, error: null });
 
     try {
-      const response = await fetch("/api/admin/merchants", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          merchantId: confirmState.merchant.id,
-          action: confirmState.action,
-          note: trimmedNote,
-        }),
-      });
+      const doAction = async (): Promise<Response> => {
+        if (confirmState.action === "approve") {
+          return fetch(
+            `/api/admin/merchants/${encodeURIComponent(confirmState.merchant.id)}/grant-access`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ note: trimmedNote }),
+            },
+          );
+        }
+        if (confirmState.action === "suspend") {
+          return fetch(
+            `/api/admin/merchants/${encodeURIComponent(confirmState.merchant.id)}/revoke-access`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ note: trimmedNote }),
+            },
+          );
+        }
+        return fetch("/api/admin/merchants", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            merchantId: confirmState.merchant.id,
+            action: confirmState.action,
+            note: trimmedNote,
+          }),
+        });
+      };
+
+      const needsStepUp =
+        confirmState.action === "suspend" || confirmState.action === "reactivate";
+      const response = needsStepUp ? await executeWithStepUp(doAction) : await doAction();
 
       const json = (await response.json().catch(() => ({}))) as {
         error?: string;
@@ -202,6 +237,17 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
       };
 
       if (!response.ok || !json.merchant) {
+        if (json.error === "2FA_REQUIRED_SETUP" || json.error === "STEP_UP_REQUIRED") {
+          setConfirmState({
+            ...confirmState,
+            submitting: false,
+            error:
+              json.error === "2FA_REQUIRED_SETUP"
+                ? "Enable two-factor authentication first in Settings."
+                : "Two-factor verification required to continue.",
+          });
+          return;
+        }
         setConfirmState({
           ...confirmState,
           submitting: false,
@@ -238,6 +284,7 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
   return (
     <div className="space-y-5">
       {/* Status summary counts */}
+      <TwoFactorSetupNotice visible={needs2faSetup} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SummaryTile label="Pending" value={data.counts.pending} />
         <SummaryTile label="Approved" value={data.counts.approved} />
@@ -358,14 +405,20 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                           Details
                         </Button>
                         {merchant.status === "deleted" ? (
-                          <Link
-                            href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
-                            className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
-                          >
-                            Delete permanently
-                          </Link>
+                          isSuperAdmin ? (
+                            <Link
+                              href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
+                              className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
+                            >
+                              Delete permanently
+                            </Link>
+                          ) : null
                         ) : (
-                          <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                          <MerchantActionButtons
+                            merchant={merchant}
+                            isSuperAdmin={isSuperAdmin}
+                            onAction={startAction}
+                          />
                         )}
                       </div>
                     </td>
@@ -422,14 +475,20 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                     Details
                   </Button>
                   {merchant.status === "deleted" ? (
-                    <Link
-                      href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
-                      className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
-                    >
-                      Delete permanently
-                    </Link>
+                    isSuperAdmin ? (
+                      <Link
+                        href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
+                        className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
+                      >
+                        Delete permanently
+                      </Link>
+                    ) : null
                   ) : (
-                    <MerchantActionButtons merchant={merchant} onAction={startAction} />
+                    <MerchantActionButtons
+                      merchant={merchant}
+                      isSuperAdmin={isSuperAdmin}
+                      onAction={startAction}
+                    />
                   )}
                 </div>
               </li>
@@ -529,9 +588,8 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                   mono
                 />
                 <DrawerRow
-                  label="API Key Prefix"
-                  value={drawerMerchant.apiKeyPrefix ? `${drawerMerchant.apiKeyPrefix}••••` : "Not issued"}
-                  mono
+                  label="API Key"
+                  value={drawerMerchant.hasApiKey ? "Issued" : "Not issued"}
                 />
               </dl>
 
@@ -605,12 +663,14 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
                       Soft deleted
                     </p>
-                    <Link
-                      href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/purge`}
-                      className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12px] font-medium text-white transition-colors hover:bg-danger-hover"
-                    >
-                      Delete permanently
-                    </Link>
+                    {isSuperAdmin ? (
+                      <Link
+                        href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/purge`}
+                        className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12px] font-medium text-white transition-colors hover:bg-danger-hover"
+                      >
+                        Delete permanently
+                      </Link>
+                    ) : null}
                   </div>
                   <p className="text-fg">
                     Deleted on {formatStamp(drawerMerchant.deletedAt)}
@@ -627,14 +687,20 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">
-                    <MerchantActionButtons merchant={drawerMerchant} onAction={startAction} />
+                    <MerchantActionButtons
+                      merchant={drawerMerchant}
+                      isSuperAdmin={isSuperAdmin}
+                      onAction={startAction}
+                    />
                   </div>
-                  <Link
-                    href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/delete`}
-                    className="ds-btn inline-flex min-h-9 items-center border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-hover"
-                  >
-                    Delete merchant
-                  </Link>
+                  {isSuperAdmin ? (
+                    <Link
+                      href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/delete`}
+                      className="ds-btn inline-flex min-h-9 items-center border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-hover"
+                    >
+                      Delete merchant
+                    </Link>
+                  ) : null}
                 </div>
               )}
 
@@ -751,6 +817,8 @@ export function MerchantsManager({ initialData }: { initialData: AdminMerchantsQ
           </form>
         </div>
       ) : null}
+
+      {stepUpModal}
     </div>
   );
 }
@@ -775,9 +843,11 @@ function DrawerRow({ label, value, mono }: { label: string; value: string; mono?
 
 function MerchantActionButtons({
   merchant,
+  isSuperAdmin,
   onAction,
 }: {
   merchant: AdminMerchantView;
+  isSuperAdmin: boolean;
   onAction: (merchant: AdminMerchantView, action: AdminMerchantAction) => void;
 }) {
   if (merchant.status === "pending") {
@@ -793,13 +863,14 @@ function MerchantActionButtons({
     );
   }
   if (merchant.status === "approved") {
+    if (!isSuperAdmin) return null;
     return (
       <Button variant="secondary" size="sm" onClick={() => onAction(merchant, "suspend")}>
-        Suspend
+        Revoke access
       </Button>
     );
   }
-  if (merchant.status === "deleted") {
+  if (merchant.status === "deleted" || !isSuperAdmin) {
     return null;
   }
   return (

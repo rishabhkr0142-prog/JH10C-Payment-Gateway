@@ -201,3 +201,47 @@ export async function recordCustomerSubmittedUtr(
   }
   return { ok: false, code: "NOT_PENDING" };
 }
+
+export interface AdminOrderView {
+  id: string;
+  merchantId: string;
+  merchantName: string;
+  externalOrderId: string;
+  amountPaise: number;
+  status: string;
+  createdAt: string;
+  expiresAt: string;
+  paidAt: string | null;
+  utrLast4: string | null;
+  testMode: boolean;
+}
+
+/** Read-only non-secret order view for `admin` and `super_admin`. */
+export async function listOrdersForAdmin(options: {
+  status?: string;
+  limit?: number;
+} = {}): Promise<AdminOrderView[]> {
+  const collection = await ordersCollection();
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+  const filter: Record<string, unknown> = {};
+  if (options.status && ["pending", "paid", "expired"].includes(options.status)) {
+    filter.status = options.status;
+  }
+  const docs = await collection.find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
+  return docs.map((doc) => {
+    const rawUtr = doc.utr ?? doc.submittedUtr ?? null;
+    return {
+      id: doc._id.toHexString(),
+      merchantId: doc.merchantId,
+      merchantName: doc.merchantNameSnapshot ?? "",
+      externalOrderId: doc.externalOrderId,
+      amountPaise: doc.amountPaise,
+      status: doc.status,
+      createdAt: doc.createdAt,
+      expiresAt: doc.expiresAt,
+      paidAt: doc.paidAt ?? null,
+      utrLast4: rawUtr ? rawUtr.slice(-4) : null,
+      testMode: Boolean(doc.testMode),
+    };
+  });
+}

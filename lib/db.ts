@@ -89,4 +89,5 @@ export const COLLECTIONS = {
   rateLimits: "rateLimits",
   inboundTokens: "inboundTokens",
   forwardingVerifications: "forwardingVerifications",
+  admins: "admins",
 } as const;

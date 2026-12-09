@@ -74,9 +74,11 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // ---------------------------------------------------------------- admin area
+  // Edge middleware enforces an authenticated Discord session; `app/admin/layout.tsx`
+  // and admin API routes verify live `super_admin` (env) or DB `admin` access.
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE_NAME)?.value);
-    if (session && session.role === "admin") {
+    if (session) {
       const response = NextResponse.next();
       await maybeRenewDiscordCookie(response, session);
       return response;
@@ -85,11 +87,7 @@ export async function middleware(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";
-    if (session) {
-      loginUrl.searchParams.set("error", "forbidden");
-    } else {
-      loginUrl.searchParams.set("next", pathname);
-    }
+    loginUrl.searchParams.set("next", pathname);
 
     return NextResponse.redirect(loginUrl);
   }

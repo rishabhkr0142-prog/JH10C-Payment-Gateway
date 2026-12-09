@@ -10,6 +10,7 @@ import {
   unsealOneTimeApiKey,
 } from "@/lib/auth/gateway-crypto";
 import { auditLogsCollection, writeAudit } from "@/lib/models/audit";
+import { toSafeAdminMerchantView } from "@/lib/auth/role-core";
 import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes";
 import { expirePendingOrdersForMerchant, ordersCollection } from "@/lib/models/orders";
 import { paymentsCollection } from "@/lib/models/payments";
@@ -140,32 +141,9 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
   };
 }
 
-/** Admin UI view — omits passwordHash, apiKeyHash, webhookSecret, and initialApiKeySealed. */
+/** Admin UI view — omits passwordHash, apiKeyHash, apiKeyPrefix, webhookSecret, inboxId, and TOTP secrets. */
 export function toAdminMerchantView(document: WithId<MerchantDocument>): AdminMerchantView {
-  return {
-    id: document._id.toString(),
-    discordId: document.discordId ?? null,
-    discordUsername: document.discordUsername ?? "",
-    email: document.email,
-    upiId: document.upiId,
-    businessName: document.businessName ?? document.branding?.name ?? "",
-    requestReason: document.requestReason ?? "",
-    status: resolveMerchantStatus(document),
-    requestedAt: document.requestedAt ?? document.createdAt,
-    reviewedAt: document.reviewedAt ?? null,
-    reviewedBy: document.reviewedBy ?? null,
-    reviewNote: document.reviewNote ?? "",
-    pendingUpiChange: document.pendingUpiChange ?? null,
-    deletedAt: document.deletedAt ?? null,
-    deletedBy: document.deletedBy ?? null,
-    deleteNote: document.deleteNote ?? "",
-    mode: document.mode,
-    apiKeyPrefix: document.apiKeyPrefix ?? "",
-    inboxId: document.inboxId ?? null,
-    forwardingVerified: Boolean(document.forwardingVerified),
-    createdAt: document.createdAt,
-    updatedAt: document.updatedAt,
-  };
+  return toSafeAdminMerchantView(document);
 }
 
 export async function findMerchantByEmail(email: string): Promise<MerchantDocumentWithId | null> {

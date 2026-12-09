@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { AdminReview, ReviewStatus } from "@/lib/types";
@@ -8,11 +9,19 @@ import { cn } from "@/lib/utils";
 
 type Filter = "all" | ReviewStatus;
 
-export function ReviewsModerator({ initialReviews }: { initialReviews: AdminReview[] }) {
+export function ReviewsModerator({
+  initialReviews,
+  viewerRole = "admin",
+}: {
+  initialReviews: AdminReview[];
+  viewerRole?: "super_admin" | "admin";
+}) {
+  const isSuperAdmin = viewerRole === "super_admin";
   const [reviews, setReviews] = useState<AdminReview[]>(initialReviews);
   const [filter, setFilter] = useState<Filter>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const filtered = filter === "all" ? reviews : reviews.filter((item) => item.status === filter);
 
@@ -47,12 +56,16 @@ export function ReviewsModerator({ initialReviews }: { initialReviews: AdminRevi
     setBusyId(id);
     setError(null);
     try {
-      const response = await fetch(`/api/admin/reviews?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
+      const response = await executeWithStepUp(() =>
+        fetch(`/api/admin/reviews?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }),
+      );
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setError(data.error ?? "Failed to delete review.");
+        if (data.error !== "2FA_REQUIRED_SETUP" && data.error !== "STEP_UP_REQUIRED") {
+          setError(data.error ?? "Failed to delete review.");
+        }
         return;
       }
       setReviews((current) => current.filter((item) => item.id !== id));
@@ -72,6 +85,7 @@ export function ReviewsModerator({ initialReviews }: { initialReviews: AdminRevi
 
   return (
     <div className="space-y-4">
+      <TwoFactorSetupNotice visible={needs2faSetup} />
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter reviews by status">
         {tabs.map((tab) => (
           <button
@@ -159,15 +173,17 @@ export function ReviewsModerator({ initialReviews }: { initialReviews: AdminRevi
                         Reject
                       </Button>
                     ) : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => remove(review.id)}
-                    >
-                      Delete
-                    </Button>
+                    {isSuperAdmin ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => remove(review.id)}
+                      >
+                        Delete
+                      </Button>
+                    ) : null}
                   </div>
                 </div>
               </li>
@@ -175,6 +191,7 @@ export function ReviewsModerator({ initialReviews }: { initialReviews: AdminRevi
           })}
         </ul>
       )}
+      {stepUpModal}
     </div>
   );
 }

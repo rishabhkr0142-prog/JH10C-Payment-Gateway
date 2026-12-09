@@ -10,6 +10,7 @@ export interface Viewer {
   avatar: string | null;
   avatarUrl: string;
   role: "admin" | "user";
+  systemRole?: "super_admin" | "admin" | "merchant";
 }
 
 export const AUTH_CHANGE_EVENT = "jh10c:auth-change";

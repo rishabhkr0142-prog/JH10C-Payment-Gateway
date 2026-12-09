@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireAdminSession } from "@/lib/auth/guard";
+import { requireSuperAdminSession } from "@/lib/auth/guard";
 import {
   findMerchantById,
   getMerchantPurgeSummaryCounts,
@@ -21,7 +21,7 @@ export default async function AdminPurgeMerchantPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdminSession("/admin/merchants");
+  await requireSuperAdminSession("/admin/merchants");
   const { id } = await params;
 
   const merchant = await findMerchantById(id);

@@ -108,7 +108,16 @@ export function ProfileMenu({
 
   const showImage = Boolean(viewer.avatar) && !imgFailed;
   const initials = getInitials(viewer.username);
-  const isAdmin = viewer.role === "admin";
+  const systemRole =
+    viewer.systemRole ?? (viewer.role === "admin" ? "super_admin" : "merchant");
+  const isAdmin = systemRole === "super_admin" || systemRole === "admin";
+  const roleSubtitle =
+    systemRole === "super_admin"
+      ? "Super admin"
+      : systemRole === "admin"
+        ? "Admin"
+        : "Discord member";
+  const roleBadge = systemRole === "super_admin" ? "Super" : "Admin";
 
   return (
     <div ref={containerRef} className="relative">
@@ -173,7 +182,7 @@ export function ProfileMenu({
           <div className="border-b border-line px-3 py-2">
             <p className="truncate text-[12.5px] font-semibold text-fg">{viewer.username}</p>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-              {isAdmin ? "Owner · Admin" : "Discord member"}
+              {roleSubtitle}
             </p>
           </div>
 
@@ -190,7 +199,7 @@ export function ProfileMenu({
               >
                 <span>Admin panel</span>
                 <span aria-hidden="true" className="font-mono text-[10px] uppercase tracking-[0.12em] text-accent-fg">
-                  Owner
+                  {roleBadge}
                 </span>
               </Link>
             ) : null}

@@ -50,9 +50,10 @@ export const MERCHANT_SETTINGS_ITEMS: readonly ConsoleNavItem[] = [
 export const ADMIN_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Overview", href: "/admin", icon: "overview" },
   { label: "Merchants", href: "/admin/merchants", icon: "merchants" },
+  { label: "Admins", href: "/admin/admins", icon: "audit" },
+  { label: "Orders & payments", href: "/admin/payments", icon: "payments" },
   { label: "Site settings", href: "/admin/settings", icon: "settings" },
   { label: "Reviews", href: "/admin/reviews", icon: "review" },
-  { label: "Payments", icon: "payments", badge: "Soon", disabled: true },
   { label: "Audit logs", icon: "audit", badge: "Soon", disabled: true },
 ] as const;
 

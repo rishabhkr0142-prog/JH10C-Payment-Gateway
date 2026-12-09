@@ -164,11 +164,31 @@ export interface AdminMerchantView {
   deletedBy: string | null;
   deleteNote: string;
   mode: "test" | "live";
-  apiKeyPrefix: string;
-  inboxId: string | null;
+  hasApiKey: boolean;
+  hasInbox: boolean;
   forwardingVerified: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export const SYSTEM_ROLES = ["super_admin", "admin", "merchant"] as const;
+export type SystemRole = (typeof SYSTEM_ROLES)[number];
+
+export interface AdminDocument {
+  userId: string;
+  createdBy: string;
+  createdAt: string;
+  disabledAt: string | null;
+  disabledBy?: string | null;
+}
+
+export interface AdminView {
+  id: string;
+  userId: string;
+  createdBy: string;
+  createdAt: string;
+  disabledAt: string | null;
+  disabledBy: string | null;
 }
 
 export const PAYMENT_STATUSES = ["unverified", "unclaimed", "unmatched", "claimed"] as const;
@@ -239,10 +259,14 @@ export interface OrderDocument {
 
 export interface AuditLogDocument {
   actor: string;
+  actorId?: string;
+  role?: SystemRole | "user" | "system";
   action: string;
+  targetId?: string | null;
   merchantId: string | null;
   details: Record<string, unknown>;
   ip: string;
+  time?: string;
   createdAt: string;
 }
 

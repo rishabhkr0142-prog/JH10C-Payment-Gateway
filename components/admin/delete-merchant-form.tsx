@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/delete-progress-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 
 export interface DeleteMerchantSummary {
   id: string;
@@ -48,6 +49,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
   const [steps, setSteps] = useState<ProgressStep[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const allChecked = checks[0] && checks[1] && checks[2];
   const emailMatches =
@@ -79,9 +81,8 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
     );
 
     try {
-      const response = await fetch(
-        `/api/admin/merchants/${encodeURIComponent(merchant.id)}/delete`,
-        {
+      const response = await executeWithStepUp(() =>
+        fetch(`/api/admin/merchants/${encodeURIComponent(merchant.id)}/delete`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -89,7 +90,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
             confirmations: checks,
             note: note.trim(),
           }),
-        },
+        }),
       );
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -134,6 +135,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
 
   return (
     <div className="space-y-5">
+      <TwoFactorSetupNotice visible={needs2faSetup} />
       <AdminCard
         title="Merchant summary"
         description="Soft delete revokes credentials and expires pending orders, while preserving paid orders, payments, and audit logs."
@@ -252,6 +254,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
           )}
         </form>
       </AdminCard>
+      {stepUpModal}
     </div>
   );
 }

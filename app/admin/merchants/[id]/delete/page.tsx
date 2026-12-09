@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdminSession } from "@/lib/auth/guard";
+import { requireSuperAdminSession } from "@/lib/auth/guard";
 import { findMerchantById, merchantIdString, resolveMerchantStatus } from "@/lib/models/merchants";
 import { merchantTotals } from "@/lib/models/orders";
 import { countUnmatchedPayments } from "@/lib/models/payments";
@@ -19,7 +19,7 @@ export default async function AdminDeleteMerchantPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireAdminSession("/admin/merchants");
+  await requireSuperAdminSession("/admin/merchants");
   const { id } = await params;
 
   const merchant = await findMerchantById(id);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { guardAdminMutation, requireAdmin } from "@/lib/auth/api-guard";
+import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
 import { listAuditLogs, writeAudit } from "@/lib/models/audit";
 import { MERCHANT_STATUSES, type MerchantStatus } from "@/lib/models/gateway-types";
@@ -72,30 +73,38 @@ export async function GET(request: Request) {
     const pageSize = Number(url.searchParams.get("pageSize") ?? "15") || 15;
 
     const result = await queryAdminMerchants({ status, search, page, pageSize });
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { ...result, viewerRole: guard.role ?? "admin" },
+      { headers: NO_STORE_HEADERS },
+    );
   } catch (error) {
     log.error("admin/merchants", "Failed to load merchants", error);
-    return NextResponse.json({ error: publicError(error) }, { status: 500 });
+    return NextResponse.json({ error: publicError(error) }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }
 
 export async function PATCH(request: Request) {
   const guard = await guardAdminMutation(request);
-  if (!guard.ok || !guard.discordId) return guard.response!;
+  if (!guard.ok || !guard.discordId || !guard.role) return guard.response!;
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const parsed = validateAdminMerchantAction(body);
   if (!parsed.ok) {
-    return NextResponse.json({ error: parsed.error }, { status: 400 });
+    return NextResponse.json({ error: parsed.error }, { status: 400, headers: NO_STORE_HEADERS });
   }
 
   const { merchantId, action, note } = parsed.value;
+  if (action === "suspend" || action === "reactivate") {
+    const stepUp = await requireSuperAdminStepUp(request);
+    if (!stepUp.ok) return stepUp.response;
+  }
+
   const ip = clientIp(request);
 
   try {
@@ -133,13 +142,16 @@ export async function PATCH(request: Request) {
     if (!result.ok) {
       return NextResponse.json(
         { error: result.message },
-        { status: result.code === "NOT_FOUND" ? 404 : 409 },
+        { status: result.code === "NOT_FOUND" ? 404 : 409, headers: NO_STORE_HEADERS },
       );
     }
 
     await writeAudit({
       actor: guard.discordId,
+      actorId: guard.discordId,
+      role: guard.role,
       action: `merchant.admin.${action}`,
+      targetId: merchantId,
       merchantId,
       details: {
         adminUsername: guard.username ?? "",
@@ -158,10 +170,10 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json(
       { ok: true, merchant: result.merchant },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: NO_STORE_HEADERS },
     );
   } catch (error) {
     log.error("admin/merchants", "Failed to update merchant status", error);
-    return NextResponse.json({ error: publicError(error) }, { status: 500 });
+    return NextResponse.json({ error: publicError(error) }, { status: 500, headers: NO_STORE_HEADERS });
   }
 }

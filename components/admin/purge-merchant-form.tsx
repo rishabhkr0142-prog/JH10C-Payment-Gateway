@@ -10,6 +10,7 @@ import {
   type ProgressStep,
 } from "@/components/admin/delete-progress-panel";
 import { Badge } from "@/components/ui/badge";
+import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 
 export interface PurgeMerchantSummary {
   id: string;
@@ -52,6 +53,7 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
   const [steps, setSteps] = useState<ProgressStep[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
   const hasPaidRecords = merchant.paidOrders > 0 || merchant.claimedPayments > 0;
   const allChecked = checks[0] && checks[1] && checks[2];
@@ -86,9 +88,8 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
     );
 
     try {
-      const response = await fetch(
-        `/api/admin/merchants/${encodeURIComponent(merchant.id)}/purge`,
-        {
+      const response = await executeWithStepUp(() =>
+        fetch(`/api/admin/merchants/${encodeURIComponent(merchant.id)}/purge`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -98,7 +99,7 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
             forcePurgeRecords,
             confirmPurgeWord: confirmPurgeWord.trim(),
           }),
-        },
+        }),
       );
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -143,6 +144,7 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
 
   return (
     <div className="space-y-5">
+      <TwoFactorSetupNotice visible={needs2faSetup} />
       <AdminCard
         title="Purge summary"
         description="Removes the merchant document, non-paid orders, unmatched payments, reviews, and rate-limit keys while preserving audit logs."
@@ -310,6 +312,7 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
           )}
         </form>
       </AdminCard>
+      {stepUpModal}
     </div>
   );
 }

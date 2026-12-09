@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { guardAdminMutation } from "@/lib/auth/api-guard";
+import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
 import { writeAudit } from "@/lib/models/audit";
 import {
@@ -44,16 +44,17 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const guard = await guardAdminMutation(request);
-  if (!guard.ok || !guard.discordId) {
+  const guard = await requireSuperAdminStepUp(request);
+  if (!guard.ok) {
+    const authPayload = (await guard.response.clone().json().catch(() => ({}))) as { error?: string };
     return NextResponse.json(
       {
         ok: false,
-        error: "Forbidden.",
+        error: authPayload.error ?? "Forbidden.",
         failedStep: "permission",
         steps: buildSteps("permission"),
       },
-      { status: guard.response?.status ?? 403 },
+      { status: guard.response.status, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -132,10 +133,13 @@ export async function POST(
 
     await writeAudit({
       actor: guard.discordId,
+      actorId: guard.discordId,
+      role: "super_admin",
       action: "merchant.delete",
+      targetId: id,
       merchantId: id,
       details: {
-        adminUsername: guard.username ?? "",
+        adminUsername: guard.session.username ?? "",
         note: parsed.value.note,
         expiredOrders: result.expiredOrders,
       },

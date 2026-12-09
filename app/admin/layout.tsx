@@ -28,7 +28,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     countPendingMerchants().catch(() => 0),
   ]);
 
-  const items = ADMIN_SIDEBAR_ITEMS.map((item) =>
+  const items = ADMIN_SIDEBAR_ITEMS.filter(
+    (item) => item.href !== "/admin/admins" || session.systemRole === "super_admin",
+  ).map((item) =>
     item.href === "/admin/merchants" && pendingMerchants > 0
       ? { ...item, badge: `${pendingMerchants} pending` }
       : item,
@@ -39,7 +41,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     username: session.username,
     avatar: session.avatar,
     avatarUrl: discordAvatarUrl(session.discordId, session.avatar),
-    role: session.role,
+    role: "admin",
+    systemRole: session.systemRole,
   };
 
   return (
@@ -48,7 +51,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       groupLabel="Admin"
       items={items}
       viewer={viewer}
-      roleLabel="Owner · Admin"
+      roleLabel={session.systemRole === "super_admin" ? "Super admin" : "Admin"}
     >
       {children}
     </ConsoleShell>

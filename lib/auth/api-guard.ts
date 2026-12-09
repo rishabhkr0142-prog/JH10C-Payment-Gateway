@@ -1,58 +1,38 @@
 import { NextResponse } from "next/server";
-import {
-  SESSION_COOKIE_NAME,
-  verifySessionToken,
-  type AuthSession,
-} from "@/lib/auth/token";
+import { type AuthSession } from "@/lib/auth/token";
+import { NO_STORE_HEADERS, requireAdminOrSuper } from "@/lib/auth/roles";
 
 /**
  * Shared guard for admin API routes.
  *
- * `verifySessionToken` is async (Web Crypto), so the guard is async too — the
- * one shape every route handler can `await`.
+ * Resolves `super_admin` (env `OWNER_DISCORD_IDS`) and active DB `admin` rows
+ * server-side on every request.
  */
 
 export interface GuardResult {
   ok: boolean;
   response?: NextResponse;
   session?: AuthSession;
+  role?: "super_admin" | "admin";
   discordId?: string;
   username?: string;
 }
 
-function readCookie(request: Request, name: string): string | undefined {
-  const header = request.headers.get("cookie");
-  if (!header) return undefined;
-
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
-  }
-  return undefined;
-}
-
 export async function requireAdmin(request: Request): Promise<GuardResult> {
-  const session = await verifySessionToken(readCookie(request, SESSION_COOKIE_NAME));
-
-  if (!session) {
+  const guard = await requireAdminOrSuper(request);
+  if (!guard.ok) {
     return {
       ok: false,
-      response: NextResponse.json({ error: "Not signed in." }, { status: 401 }),
-    };
-  }
-
-  if (session.role !== "admin") {
-    return {
-      ok: false,
-      response: NextResponse.json({ error: "Forbidden." }, { status: 403 }),
+      response: guard.response,
     };
   }
 
   return {
     ok: true,
-    session,
-    discordId: session.discordId,
-    username: session.username,
+    session: guard.session,
+    role: guard.role,
+    discordId: guard.discordId,
+    username: guard.session.username,
   };
 }
 
@@ -67,7 +47,10 @@ export function requireSameOrigin(request: Request): GuardResult {
   if (!origin || !host) {
     return {
       ok: false,
-      response: NextResponse.json({ error: "Missing origin header." }, { status: 403 }),
+      response: NextResponse.json(
+        { error: "Missing origin header." },
+        { status: 403, headers: NO_STORE_HEADERS },
+      ),
     };
   }
 
@@ -75,13 +58,19 @@ export function requireSameOrigin(request: Request): GuardResult {
     if (new URL(origin).host !== host) {
       return {
         ok: false,
-        response: NextResponse.json({ error: "Cross-origin request blocked." }, { status: 403 }),
+        response: NextResponse.json(
+          { error: "Cross-origin request blocked." },
+          { status: 403, headers: NO_STORE_HEADERS },
+        ),
       };
     }
   } catch {
     return {
       ok: false,
-      response: NextResponse.json({ error: "Invalid origin header." }, { status: 403 }),
+      response: NextResponse.json(
+        { error: "Invalid origin header." },
+        { status: 403, headers: NO_STORE_HEADERS },
+      ),
     };
   }
 
