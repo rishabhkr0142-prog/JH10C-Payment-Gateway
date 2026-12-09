@@ -4,6 +4,7 @@
 
 export type ConsoleIconName =
   | "overview"
+  | "guide"
   | "orders"
   | "unmatched"
   | "key"
@@ -31,6 +32,7 @@ export interface ConsoleNavItem {
 
 export const MERCHANT_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "Overview", href: "/dashboard", icon: "overview" },
+  { label: "Setup guide", href: "/dashboard/setup", icon: "guide" },
   { label: "Orders", href: "/dashboard/orders", icon: "orders", badge: "Stage 2" },
   { label: "Unmatched payments", href: "/dashboard/unmatched", icon: "unmatched", badge: "Stage 4" },
   { label: "API key", href: "/dashboard/api-key", icon: "key" },
