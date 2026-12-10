@@ -18,6 +18,7 @@ import {
 import { toSafeAdminMerchantView } from "@/lib/auth/role-core";
 import { normalizeStoredOrigins } from "@/lib/checkout/allowed-origins";
 import { sanitizeCheckoutStoreName } from "@/lib/checkout/display";
+import { normalizeAutoDeleteConfig } from "@/lib/orders/cleanup-core";
 import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes";
 import { expirePendingOrdersForMerchant, ordersCollection } from "@/lib/models/orders";
 import { paymentsCollection } from "@/lib/models/payments";
@@ -139,6 +140,7 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
     totpEnabledAt: document.totp?.enabledAt ? new Date(document.totp.enabledAt).toISOString() : null,
     backupCodesRemaining: Array.isArray(document.backupCodes) ? document.backupCodes.length : 0,
     allowedOrigins: normalizeStoredOrigins(document.allowedOrigins),
+    autoDeleteExpired: normalizeAutoDeleteConfig(document.autoDeleteExpired),
     mode: document.mode,
     branding: {
       name: sanitizeCheckoutStoreName([document.branding?.name, document.businessName], "Store"),
@@ -239,6 +241,7 @@ export async function insertPendingMerchant(
     forwardingVerified: false,
     forwardingConfirmUrl: "",
     allowedOrigins: [],
+    autoDeleteExpired: normalizeAutoDeleteConfig(undefined),
     mode: "test",
     branding: { name: fallbackName, logoUrl: "", color: "#ffffff" },
     createdAt: now,

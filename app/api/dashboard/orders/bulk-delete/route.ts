@@ -1,7 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { logEvent } from "@/lib/audit/log";
-import { requireMerchantCookie, requireStepUp } from "@/lib/auth/gateway-guard";
+import { requireStepUp } from "@/lib/auth/gateway-guard";
+import {
+  MERCHANT_COOKIE_NAME,
+  verifyMerchantToken,
+} from "@/lib/auth/merchant-session";
 import { NO_STORE_HEADERS } from "@/lib/auth/roles";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/token";
 import { bulkSoftDeleteExpiredOrders } from "@/lib/models/orders";
 import { MAX_BULK_DELETE_ORDER_IDS } from "@/lib/orders/details-core";
 import { clientIp } from "@/lib/rate-limit";
@@ -11,24 +16,56 @@ export const dynamic = "force-dynamic";
 
 const OBJECT_ID_HEX_RE = /^[a-f0-9]{24}$/i;
 
+function readCookieFromRequest(request: Request, name: string): string | null {
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 function withNoStore(res: NextResponse): NextResponse {
   res.headers.set("Cache-Control", "no-store");
   return res;
+}
+
+function enqueueNonBlockingAudit(fn: () => Promise<void>): void {
+  try {
+    after(fn);
+  } catch {
+    void fn();
+  }
 }
 
 /**
  * POST /api/dashboard/orders/bulk-delete
  *
  * Soft-deletes up to 100 expired orders belonging strictly to the session merchant.
- * Requires TOTP step-up verification, re-validates every ID atomically on the server
- * (`{ _id in ids, merchantId, status: "expired", deletedAt: null }`), and emits one
- * `order.bulk_deleted` audit log entry. Paid and pending orders are never deleted.
+ * Uses stateless cookie token check (0 DB queries) -> single DB read inside
+ * `requireStepUp`, atomic conditional `updateMany`, and non-blocking `after()` audit write.
  */
 export async function POST(request: Request) {
-  // Verify authentication first so unauthenticated callers receive 401 consistently.
-  const authCheck = await requireMerchantCookie(request);
-  if (!authCheck.ok) {
-    return withNoStore(authCheck.response!);
+  // Fast stateless auth check before origin/step-up so unauthenticated callers always get 401
+  // without paying a duplicate MongoDB lookup before `requireStepUp`.
+  const [merchantToken, discordToken] = await Promise.all([
+    verifyMerchantToken(readCookieFromRequest(request, MERCHANT_COOKIE_NAME)),
+    verifySessionToken(readCookieFromRequest(request, SESSION_COOKIE_NAME)),
+  ]);
+  if (!merchantToken && !discordToken) {
+    return NextResponse.json(
+      { error: "Merchant account unavailable." },
+      { status: 401, headers: NO_STORE_HEADERS },
+    );
   }
 
   const guard = await requireStepUp(request);
@@ -82,22 +119,29 @@ export async function POST(request: Request) {
       deletedBy: actor,
     });
 
-    await logEvent({
-      actorId: actor,
-      actorRole: "merchant",
-      merchantId: guard.merchantId,
-      action: "order.bulk_deleted",
-      targetType: "order",
-      targetId: result.deleted[0] ?? null,
-      outcome: "success",
-      ip: clientIp(request),
-      userAgent: request.headers.get("user-agent"),
-      meta: {
-        deletedCount: result.deleted.length,
-        skippedCount: result.skipped.length,
-        orderIds: result.deleted.slice(0, 3).join(","),
-      },
-    });
+    const merchantId = guard.merchantId;
+    const ip = clientIp(request);
+    const userAgent = request.headers.get("user-agent");
+
+    // Best-effort non-blocking audit log (runs post-response via next/server after).
+    enqueueNonBlockingAudit(() =>
+      logEvent({
+        actorId: actor,
+        actorRole: "merchant",
+        merchantId,
+        action: "order.bulk_deleted",
+        targetType: "order",
+        targetId: result.deleted[0] ?? null,
+        outcome: "success",
+        ip,
+        userAgent,
+        meta: {
+          deletedCount: result.deleted.length,
+          skippedCount: result.skipped.length,
+          orderIds: result.deleted.slice(0, 3).join(","),
+        },
+      }),
+    );
 
     return NextResponse.json(
       {

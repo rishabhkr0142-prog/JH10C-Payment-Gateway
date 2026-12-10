@@ -45,6 +45,10 @@ export default async function DashboardSettingsPage() {
                   : "None (iframe embed disabled)"
               }
             />
+            <Row
+              label="Auto-delete expired orders"
+              value={merchant.autoDeleteExpired?.enabled ? "ON (after 30 min)" : "OFF"}
+            />
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -60,11 +64,18 @@ export default async function DashboardSettingsPage() {
             <Button href="/dashboard/api-key" variant="secondary" size="sm">
               Manage API key
             </Button>
+            <Row
+              label="Auto-delete expired orders"
+              value={merchant.autoDeleteExpired?.enabled ? "ON (after 30 min)" : "OFF"}
+            />
           </div>
 
           <AllowedDomainsPanel
             initialAllowedOrigins={merchant.allowedOrigins ?? []}
             initialStoreName={merchant.branding.name === "Store" ? "" : merchant.branding.name}
+            initialAutoDeleteExpired={
+              merchant.autoDeleteExpired ?? { enabled: false, afterMinutes: 30 }
+            }
           />
 
           <TwoFactorSettingsCard

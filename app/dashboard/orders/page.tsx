@@ -6,6 +6,7 @@ import { merchantIdString } from "@/lib/models/merchants";
 import {
   expireOrderIfDue,
   listOrdersForMerchant,
+  maybeRunThrottledAutoDeleteForMerchant,
   merchantTotals,
 } from "@/lib/models/orders";
 import { formatPaiseCompact } from "@/lib/money";
@@ -43,6 +44,12 @@ export default async function DashboardOrdersPage() {
   }
 
   const merchantId = merchantIdString(merchant);
+  // Throttled lazy auto-delete (at most once every 10 minutes) if merchant enabled it.
+  await maybeRunThrottledAutoDeleteForMerchant({
+    merchant,
+    source: "orders_page",
+  });
+
   const [rawOrders, totals, reqHeaders] = await Promise.all([
     listOrdersForMerchant({ merchantId, limit: 100 }),
     merchantTotals(merchantId),

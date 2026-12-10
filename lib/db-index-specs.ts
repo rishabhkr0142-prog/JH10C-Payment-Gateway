@@ -164,6 +164,11 @@ export const INDEX_SPECS: IndexSpec[] = [
     name: "order_status_expires",
     keys: { status: 1, expiresAt: 1 },
   },
+  {
+    collection: "orders",
+    name: "order_merchant_cleanup",
+    keys: { merchantId: 1, status: 1, deletedAt: 1, expiresAt: 1 },
+  },
 
   // ----------------------------------------------------------------- auditLogs
   {

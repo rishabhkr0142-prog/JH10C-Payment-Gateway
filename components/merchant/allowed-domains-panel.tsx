@@ -2,44 +2,55 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { ActionProgress, useActionProgress } from "@/components/ui/action-progress";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/admin/form-controls";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { MAX_ALLOWED_ORIGINS, validateAllowedOrigin } from "@/lib/checkout/allowed-origins";
+import type { AutoDeleteExpiredConfig } from "@/lib/models/gateway-types";
+import { DEFAULT_AUTO_DELETE_AFTER_MINUTES } from "@/lib/orders/cleanup-core";
 
 /**
- * Merchant settings cards for Store Display Name & Allowed Website Domains.
- * Both protect writes with TOTP step-up 2FA via `useStepUpAction()`.
+ * Merchant settings cards for Store Display Name, Allowed Website Domains, and
+ * Auto-Delete Expired Orders. All writes require TOTP 2FA step-up and show live
+ * step-by-step ActionProgress feedback.
  */
 export function AllowedDomainsPanel({
   initialAllowedOrigins,
   initialStoreName,
+  initialAutoDeleteExpired = {
+    enabled: false,
+    afterMinutes: DEFAULT_AUTO_DELETE_AFTER_MINUTES,
+  },
 }: {
   initialAllowedOrigins: string[];
   initialStoreName: string;
+  initialAutoDeleteExpired?: AutoDeleteExpiredConfig;
 }) {
   const router = useRouter();
   const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
 
-  // Store name state
+  // Store name state + progress
   const [storeName, setStoreName] = useState(initialStoreName);
   const [savingName, setSavingName] = useState(false);
-  const [nameSaved, setNameSaved] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
+  const nameProgress = useActionProgress(2000);
 
-  // Allowed domains state
+  // Allowed domains state + progress
   const [origins, setOrigins] = useState<string[]>(initialAllowedOrigins);
   const [draftOrigin, setDraftOrigin] = useState("");
   const [savingOrigins, setSavingOrigins] = useState(false);
-  const [originsSaved, setOriginsSaved] = useState(false);
-  const [originsError, setOriginsError] = useState<string | null>(null);
+  const originsProgress = useActionProgress(2000);
+
+  // Auto-delete toggle state + progress
+  const [autoDelete, setAutoDelete] = useState<AutoDeleteExpiredConfig>(initialAutoDeleteExpired);
+  const [savingAutoDelete, setSavingAutoDelete] = useState(false);
+  const autoDeleteProgress = useActionProgress(2000);
 
   function addOriginToList() {
-    setOriginsError(null);
-    setOriginsSaved(false);
+    originsProgress.reset();
     const checked = validateAllowedOrigin(draftOrigin);
     if (!checked.ok) {
-      setOriginsError(checked.error);
+      originsProgress.fail(checked.error, "checking");
       return;
     }
     if (origins.includes(checked.origin)) {
@@ -47,7 +58,10 @@ export function AllowedDomainsPanel({
       return;
     }
     if (origins.length >= MAX_ALLOWED_ORIGINS) {
-      setOriginsError(`You can configure at most ${MAX_ALLOWED_ORIGINS} allowed website domains.`);
+      originsProgress.fail(
+        `You can configure at most ${MAX_ALLOWED_ORIGINS} allowed website domains.`,
+        "checking",
+      );
       return;
     }
     setOrigins((prev) => [...prev, checked.origin]);
@@ -55,68 +69,75 @@ export function AllowedDomainsPanel({
   }
 
   function removeOrigin(target: string) {
-    setOriginsError(null);
-    setOriginsSaved(false);
+    originsProgress.reset();
     setOrigins((prev) => prev.filter((item) => item !== target));
   }
 
-  async function saveStoreName(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNameError(null);
-    setNameSaved(false);
-
+  async function runSaveStoreName() {
     const cleaned = storeName.replace(/\s+/g, " ").trim();
     if (cleaned.length < 2 || cleaned.length > 60) {
-      setNameError("Store name must be between 2 and 60 characters.");
+      nameProgress.fail("Store name must be between 2 and 60 characters.", "checking");
       return;
     }
 
     setSavingName(true);
+    nameProgress.start();
     try {
-      const response = await executeWithStepUp(() =>
-        fetch("/api/merchant/settings", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ storeName: cleaned }),
-        }),
+      const response = await executeWithStepUp(
+        () =>
+          fetch("/api/merchant/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storeName: cleaned }),
+          }),
+        { onPhase: (p) => nameProgress.setPhase(p) },
       );
+
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         storeName?: string;
       };
       if (!response.ok) {
         if (data.error === "STEP_UP_REQUIRED") {
-          setNameError("Two-factor verification cancelled.");
-        } else if (data.error !== "2FA_REQUIRED_SETUP") {
-          setNameError(data.error ?? "Could not save store name.");
+          nameProgress.fail("Two-factor verification cancelled.", "verifying_2fa");
+        } else if (data.error === "2FA_REQUIRED_SETUP") {
+          nameProgress.fail("Enable 2FA first in merchant settings.", "checking");
+        } else {
+          nameProgress.fail(data.error ?? "Could not save store name.", "working");
         }
         return;
       }
+
       if (data.storeName) setStoreName(data.storeName);
-      setNameSaved(true);
+      nameProgress.setPhase("refreshing");
       router.refresh();
+      nameProgress.succeed("Done: Store name saved.");
     } catch {
-      setNameError("Network error. Try again.");
+      nameProgress.fail("Network error. Try again.", "working");
     } finally {
       setSavingName(false);
     }
   }
 
-  async function saveAllowedOrigins(event: FormEvent<HTMLFormElement>) {
+  function onSubmitStoreName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setOriginsError(null);
-    setOriginsSaved(false);
+    void runSaveStoreName();
+  }
 
+  async function runSaveAllowedOrigins() {
     let nextOrigins = origins;
     if (draftOrigin.trim().length > 0) {
       const checked = validateAllowedOrigin(draftOrigin);
       if (!checked.ok) {
-        setOriginsError(checked.error);
+        originsProgress.fail(checked.error, "checking");
         return;
       }
       if (!nextOrigins.includes(checked.origin)) {
         if (nextOrigins.length >= MAX_ALLOWED_ORIGINS) {
-          setOriginsError(`You can configure at most ${MAX_ALLOWED_ORIGINS} allowed website domains.`);
+          originsProgress.fail(
+            `You can configure at most ${MAX_ALLOWED_ORIGINS} allowed website domains.`,
+            "checking",
+          );
           return;
         }
         nextOrigins = [...nextOrigins, checked.origin];
@@ -126,35 +147,107 @@ export function AllowedDomainsPanel({
     }
 
     setSavingOrigins(true);
+    originsProgress.start();
     try {
-      const response = await executeWithStepUp(() =>
-        fetch("/api/merchant/settings", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ allowedOrigins: nextOrigins }),
-        }),
+      const response = await executeWithStepUp(
+        () =>
+          fetch("/api/merchant/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ allowedOrigins: nextOrigins }),
+          }),
+        { onPhase: (p) => originsProgress.setPhase(p) },
       );
+
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
         allowedOrigins?: string[];
       };
       if (!response.ok) {
         if (data.error === "STEP_UP_REQUIRED") {
-          setOriginsError("Two-factor verification cancelled.");
-        } else if (data.error !== "2FA_REQUIRED_SETUP") {
-          setOriginsError(data.error ?? "Could not save allowed website domains.");
+          originsProgress.fail("Two-factor verification cancelled.", "verifying_2fa");
+        } else if (data.error === "2FA_REQUIRED_SETUP") {
+          originsProgress.fail("Enable 2FA first in merchant settings.", "checking");
+        } else {
+          originsProgress.fail(data.error ?? "Could not save allowed website domains.", "working");
         }
         return;
       }
+
       if (Array.isArray(data.allowedOrigins)) {
         setOrigins(data.allowedOrigins);
       }
-      setOriginsSaved(true);
+      originsProgress.setPhase("refreshing");
       router.refresh();
+      originsProgress.succeed("Done: Allowed website domains updated.");
     } catch {
-      setOriginsError("Network error. Try again.");
+      originsProgress.fail("Network error. Try again.", "working");
     } finally {
       setSavingOrigins(false);
+    }
+  }
+
+  function onSubmitAllowedOrigins(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runSaveAllowedOrigins();
+  }
+
+  async function toggleAutoDelete(targetEnabled: boolean) {
+    if (savingAutoDelete) return;
+    setSavingAutoDelete(true);
+    autoDeleteProgress.start();
+
+    try {
+      const response = await executeWithStepUp(
+        () =>
+          fetch("/api/merchant/settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              autoDeleteExpired: {
+                enabled: targetEnabled,
+                afterMinutes: autoDelete.afterMinutes || DEFAULT_AUTO_DELETE_AFTER_MINUTES,
+              },
+            }),
+          }),
+        { onPhase: (p) => autoDeleteProgress.setPhase(p) },
+      );
+
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        autoDeleteExpired?: AutoDeleteExpiredConfig;
+      };
+      if (!response.ok) {
+        if (data.error === "STEP_UP_REQUIRED") {
+          autoDeleteProgress.fail("Two-factor verification cancelled.", "verifying_2fa");
+        } else if (data.error === "2FA_REQUIRED_SETUP") {
+          autoDeleteProgress.fail("Enable 2FA first in merchant settings.", "checking");
+        } else {
+          autoDeleteProgress.fail(data.error ?? "Could not update auto-delete setting.", "working");
+        }
+        return;
+      }
+
+      if (data.autoDeleteExpired) {
+        setAutoDelete(data.autoDeleteExpired);
+      } else {
+        setAutoDelete({
+          enabled: targetEnabled,
+          afterMinutes: autoDelete.afterMinutes || DEFAULT_AUTO_DELETE_AFTER_MINUTES,
+        });
+      }
+
+      autoDeleteProgress.setPhase("refreshing");
+      router.refresh();
+      autoDeleteProgress.succeed(
+        targetEnabled
+          ? "Done: Auto-delete expired orders enabled."
+          : "Done: Auto-delete expired orders disabled.",
+      );
+    } catch {
+      autoDeleteProgress.fail("Network error. Try again.", "working");
+    } finally {
+      setSavingAutoDelete(false);
     }
   }
 
@@ -175,7 +268,7 @@ export function AllowedDomainsPanel({
           </p>
         </header>
 
-        <form onSubmit={saveStoreName} className="mt-4 space-y-3">
+        <form onSubmit={onSubmitStoreName} className="mt-4 space-y-3">
           <Field label="Store name" htmlFor="merchant-store-name">
             <input
               id="merchant-store-name"
@@ -185,32 +278,23 @@ export function AllowedDomainsPanel({
               value={storeName}
               onChange={(event) => {
                 setStoreName(event.target.value);
-                setNameSaved(false);
-                setNameError(null);
+                nameProgress.reset();
               }}
               placeholder="Acme Digital Store"
               className={inputClass}
             />
           </Field>
 
-          {nameError ? (
-            <p
-              role="alert"
-              className="ds-input border border-danger/40 bg-surface-hover px-3 py-2 text-[12px] font-medium text-danger"
-            >
-              {nameError}
-            </p>
-          ) : null}
+          <ActionProgress
+            progress={nameProgress}
+            refreshLabel="Refreshing settings"
+            onRetry={() => void runSaveStoreName()}
+          />
 
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" size="sm" variant="secondary" disabled={savingName}>
               {savingName ? "Saving…" : "Save store name"}
             </Button>
-            {nameSaved ? (
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-success">
-                Saved
-              </span>
-            ) : null}
           </div>
         </form>
       </section>
@@ -237,7 +321,7 @@ export function AllowedDomainsPanel({
           </span>
         </header>
 
-        <form onSubmit={saveAllowedOrigins} className="mt-4 space-y-4">
+        <form onSubmit={onSubmitAllowedOrigins} className="mt-4 space-y-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex-1">
               <Field
@@ -253,7 +337,7 @@ export function AllowedDomainsPanel({
                   value={draftOrigin}
                   onChange={(event) => {
                     setDraftOrigin(event.target.value);
-                    setOriginsError(null);
+                    originsProgress.reset();
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -303,26 +387,67 @@ export function AllowedDomainsPanel({
             </p>
           )}
 
-          {originsError ? (
-            <p
-              role="alert"
-              className="ds-input border border-danger/40 bg-surface-hover px-3 py-2 text-[12px] font-medium text-danger"
-            >
-              {originsError}
-            </p>
-          ) : null}
+          <ActionProgress
+            progress={originsProgress}
+            refreshLabel="Refreshing settings"
+            onRetry={() => void runSaveAllowedOrigins()}
+          />
 
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" size="sm" variant="primary" disabled={savingOrigins}>
               {savingOrigins ? "Saving…" : "Save allowed domains"}
             </Button>
-            {originsSaved ? (
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-success">
-                Domains updated
-              </span>
-            ) : null}
           </div>
         </form>
+      </section>
+
+      {/* Auto-delete expired orders setting */}
+      <section className="card min-w-0 space-y-4 p-5" aria-labelledby="auto-delete-heading">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h2
+              id="auto-delete-heading"
+              className="text-[14px] font-semibold tracking-[-0.015em] text-fg"
+            >
+              Auto-delete expired orders
+            </h2>
+            <p className="text-[12.5px] leading-relaxed text-fg-muted">
+              Expired orders older than 30 minutes are removed from your dashboard automatically. Paid and pending orders are never deleted.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoDelete.enabled}
+            aria-label="Toggle auto-delete expired orders"
+            disabled={savingAutoDelete}
+            onClick={() => void toggleAutoDelete(!autoDelete.enabled)}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
+              autoDelete.enabled
+                ? "border-accent bg-accent"
+                : "border-line-strong bg-surface"
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full transition-transform motion-reduce:transition-none ${
+                autoDelete.enabled
+                  ? "translate-x-6 bg-on-accent"
+                  : "translate-x-1 bg-fg-muted"
+              }`}
+            />
+          </button>
+        </div>
+
+        <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-fg-subtle">
+          Status: {autoDelete.enabled ? "ON (every 30 min window)" : "OFF"}
+        </p>
+
+        <ActionProgress
+          progress={autoDeleteProgress}
+          refreshLabel="Refreshing settings"
+          onRetry={() => void toggleAutoDelete(!autoDelete.enabled)}
+        />
       </section>
     </div>
   );

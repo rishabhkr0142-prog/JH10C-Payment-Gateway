@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ActionProgress, useActionProgress } from "@/components/ui/action-progress";
 import { Button } from "@/components/ui/button";
 import { ApiKeyReveal } from "@/components/merchant/api-key-reveal";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
@@ -24,6 +25,7 @@ export function CredentialsPanel({
 }) {
   const router = useRouter();
   const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
+  const rotateProgress = useActionProgress(2000);
 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,18 +67,25 @@ export function CredentialsPanel({
   async function rotate() {
     setBusy(true);
     setError(null);
+    rotateProgress.start();
 
     try {
-      const response = await executeWithStepUp(() =>
-        fetch("/api/merchant/api-key", { method: "POST" }),
+      const response = await executeWithStepUp(
+        () => fetch("/api/merchant/api-key", { method: "POST" }),
+        { onPhase: (p) => rotateProgress.setPhase(p) },
       );
       const data = (await response.json().catch(() => ({}))) as { apiKey?: string; error?: string };
 
       if (!response.ok || !data.apiKey) {
         if (data.error === "STEP_UP_REQUIRED") {
           setError("Two-factor verification cancelled.");
-        } else if (data.error !== "2FA_REQUIRED_SETUP") {
-          setError(data.error ?? "Could not rotate the key.");
+          rotateProgress.fail("Two-factor verification cancelled.", "verifying_2fa");
+        } else if (data.error === "2FA_REQUIRED_SETUP") {
+          rotateProgress.fail("Enable 2FA first in merchant settings.", "checking");
+        } else {
+          const msg = data.error ?? "Could not rotate the key.";
+          setError(msg);
+          rotateProgress.fail(msg, "working");
         }
         return;
       }
@@ -84,9 +93,12 @@ export function CredentialsPanel({
       setNewKey(data.apiKey);
       setInitialAvailable(false);
       setConfirming(false);
+      rotateProgress.setPhase("refreshing");
       router.refresh();
+      rotateProgress.succeed("Done: New API key generated.");
     } catch {
       setError("Network error. Try again.");
+      rotateProgress.fail("Network error. Try again.", "working");
     } finally {
       setBusy(false);
     }
@@ -147,6 +159,12 @@ export function CredentialsPanel({
         ) : null}
 
         <TwoFactorSetupNotice visible={needs2faSetup} />
+
+        <ActionProgress
+          progress={rotateProgress}
+          refreshLabel="Refreshing console"
+          onRetry={() => void rotate()}
+        />
 
         {confirming ? (
           <div className="ds-input border border-line-strong bg-surface-hover p-3">

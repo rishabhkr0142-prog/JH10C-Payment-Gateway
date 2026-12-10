@@ -1,8 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { requireStepUp } from "@/lib/auth/gateway-guard";
 import { validateAllowedOriginsList } from "@/lib/checkout/allowed-origins";
 import { writeAudit } from "@/lib/models/audit";
 import { findMerchantById, merchantIdString, updateMerchant } from "@/lib/models/merchants";
+import type { AutoDeleteExpiredConfig } from "@/lib/models/gateway-types";
+import { validateAutoDeleteInput } from "@/lib/orders/cleanup-core";
 import { clientIp } from "@/lib/rate-limit";
 import { validateWebhookUrl } from "@/lib/validation-gateway";
 
@@ -13,12 +15,21 @@ import { validateWebhookUrl } from "@/lib/validation-gateway";
  * - `webhookUrl` (https only)
  * - `allowedOrigins` (max 10 exact https:// origins, http://localhost only for dev)
  * - `storeName` (2-60 chars display name shown on checkout; "OWNER" rejected)
+ * - `autoDeleteExpired` (`{ enabled, afterMinutes }`)
  */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
+
+function enqueueAudit(fn: () => Promise<void>): void {
+  try {
+    after(fn);
+  } catch {
+    void fn();
+  }
+}
 
 export async function PATCH(request: Request) {
   const guard = await requireStepUp(request);
@@ -39,10 +50,14 @@ export async function PATCH(request: Request) {
   const hasWebhook = Object.prototype.hasOwnProperty.call(record, "webhookUrl");
   const hasOrigins = Object.prototype.hasOwnProperty.call(record, "allowedOrigins");
   const hasStoreName = Object.prototype.hasOwnProperty.call(record, "storeName");
+  const hasAutoDelete = Object.prototype.hasOwnProperty.call(record, "autoDeleteExpired");
 
-  if (!hasWebhook && !hasOrigins && !hasStoreName) {
+  if (!hasWebhook && !hasOrigins && !hasStoreName && !hasAutoDelete) {
     return NextResponse.json(
-      { error: "Provide webhookUrl, allowedOrigins, or storeName to update." },
+      {
+        error:
+          "Provide webhookUrl, allowedOrigins, storeName, or autoDeleteExpired to update.",
+      },
       { status: 400, headers: NO_STORE },
     );
   }
@@ -52,11 +67,13 @@ export async function PATCH(request: Request) {
     allowedOrigins?: string[];
     businessName?: string;
     branding?: { name: string; logoUrl: string; color: string };
+    autoDeleteExpired?: AutoDeleteExpiredConfig;
   } = {};
 
   let nextWebhookUrl: string | undefined;
   let nextAllowedOrigins: string[] | undefined;
   let nextStoreName: string | undefined;
+  let nextAutoDelete: AutoDeleteExpiredConfig | undefined;
 
   if (hasWebhook) {
     const webhook = validateWebhookUrl(record.webhookUrl);
@@ -93,6 +110,15 @@ export async function PATCH(request: Request) {
     nextStoreName = cleaned;
   }
 
+  if (hasAutoDelete) {
+    const autoCheck = validateAutoDeleteInput(record.autoDeleteExpired);
+    if (!autoCheck.ok) {
+      return NextResponse.json({ error: autoCheck.error }, { status: 400, headers: NO_STORE });
+    }
+    nextAutoDelete = autoCheck.value;
+    patch.autoDeleteExpired = autoCheck.value;
+  }
+
   try {
     const merchant = await findMerchantById(guard.merchantId!);
     if (!merchant) {
@@ -115,48 +141,68 @@ export async function PATCH(request: Request) {
     const userAgent = request.headers.get("user-agent");
     const actor = merchant.discordId ?? merchant.email;
 
-    if (nextWebhookUrl !== undefined) {
-      await writeAudit({
-        actor,
-        role: "merchant",
-        action: "webhook.updated",
-        targetType: "webhook",
-        merchantId: mId,
-        outcome: "success",
-        details: { hasWebhook: nextWebhookUrl.length > 0 },
-        ip,
-        userAgent,
-      });
-    }
+    enqueueAudit(async () => {
+      if (nextWebhookUrl !== undefined) {
+        await writeAudit({
+          actor,
+          role: "merchant",
+          action: "webhook.updated",
+          targetType: "webhook",
+          merchantId: mId,
+          outcome: "success",
+          details: { hasWebhook: nextWebhookUrl.length > 0 },
+          ip,
+          userAgent,
+        });
+      }
 
-    if (nextAllowedOrigins !== undefined) {
-      await writeAudit({
-        actor,
-        role: "merchant",
-        action: "allowed_domains.updated",
-        targetType: "merchant",
-        targetId: mId,
-        merchantId: mId,
-        outcome: "success",
-        details: { count: nextAllowedOrigins.length },
-        ip,
-        userAgent,
-      });
-    }
+      if (nextAllowedOrigins !== undefined) {
+        await writeAudit({
+          actor,
+          role: "merchant",
+          action: "allowed_domains.updated",
+          targetType: "merchant",
+          targetId: mId,
+          merchantId: mId,
+          outcome: "success",
+          details: { count: nextAllowedOrigins.length },
+          ip,
+          userAgent,
+        });
+      }
 
-    if (nextStoreName !== undefined) {
-      await writeAudit({
-        actor,
-        role: "merchant",
-        action: "store_profile.updated",
-        targetType: "merchant",
-        targetId: mId,
-        merchantId: mId,
-        outcome: "success",
-        ip,
-        userAgent,
-      });
-    }
+      if (nextStoreName !== undefined) {
+        await writeAudit({
+          actor,
+          role: "merchant",
+          action: "store_profile.updated",
+          targetType: "merchant",
+          targetId: mId,
+          merchantId: mId,
+          outcome: "success",
+          ip,
+          userAgent,
+        });
+      }
+
+      if (nextAutoDelete !== undefined) {
+        await writeAudit({
+          actor,
+          role: "merchant",
+          action: "auto_delete.updated",
+          targetType: "merchant",
+          targetId: mId,
+          merchantId: mId,
+          outcome: "success",
+          details: {
+            enabled: nextAutoDelete.enabled,
+            afterMinutes: nextAutoDelete.afterMinutes,
+          },
+          ip,
+          userAgent,
+        });
+      }
+    });
 
     return NextResponse.json(
       {
@@ -164,6 +210,7 @@ export async function PATCH(request: Request) {
         ...(nextWebhookUrl !== undefined ? { webhookUrl: nextWebhookUrl } : {}),
         ...(nextAllowedOrigins !== undefined ? { allowedOrigins: nextAllowedOrigins } : {}),
         ...(nextStoreName !== undefined ? { storeName: nextStoreName } : {}),
+        ...(nextAutoDelete !== undefined ? { autoDeleteExpired: nextAutoDelete } : {}),
       },
       { headers: NO_STORE },
     );

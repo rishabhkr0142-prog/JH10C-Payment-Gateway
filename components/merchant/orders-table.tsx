@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ActionProgress, useActionProgress } from "@/components/ui/action-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
@@ -38,6 +39,7 @@ function formatCreatedAt(iso: string): string {
 export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
   const router = useRouter();
   const { needs2faSetup, executeWithStepUp, stepUpModal } = useStepUpAction();
+  const deleteProgress = useActionProgress(2000);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -45,10 +47,11 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [actionBanner, setActionBanner] = useState<{
-    tone: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [fadingIds, setFadingIds] = useState<Set<string>>(() => new Set());
+  const [optimisticallyRemovedIds, setOptimisticallyRemovedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [lastAttemptIds, setLastAttemptIds] = useState<string[]>([]);
 
   const selectAllRef = useRef<HTMLInputElement | null>(null);
 
@@ -65,6 +68,9 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return orders.filter((order) => {
+      if (optimisticallyRemovedIds.has(order.orderId)) {
+        return false;
+      }
       if (statusFilter !== "all" && order.status !== statusFilter) {
         return false;
       }
@@ -77,7 +83,7 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
       }
       return true;
     });
-  }, [orders, search, statusFilter, categoryFilter]);
+  }, [orders, optimisticallyRemovedIds, search, statusFilter, categoryFilter]);
 
   const eligibleVisibleIds = useMemo(
     () => filtered.filter((o) => isOrderDeletable(o)).map((o) => o.orderId),
@@ -97,8 +103,18 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
     }
   }, [someVisibleSelected]);
 
-  // Keep selectedIds pruned to eligible rows currently in props after router.refresh()
+  // Prune selection and optimistic removals after server refresh delivers updated rows.
   useEffect(() => {
+    const liveIds = new Set(orders.map((o) => o.orderId));
+    setOptimisticallyRemovedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (liveIds.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+
     const validEligible = new Set(orders.filter((o) => isOrderDeletable(o)).map((o) => o.orderId));
     setSelectedIds((prev) => {
       const next = prev.filter((id) => validEligible.has(id));
@@ -106,7 +122,6 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
     });
   }, [orders]);
 
-  // Escape closes confirmation modal cleanly
   useEffect(() => {
     if (!confirmOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -120,16 +135,16 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
 
   function toggleRow(order: DashboardOrderListItem) {
     if (!isOrderDeletable(order)) return;
-    setActionBanner(null);
+    deleteProgress.reset();
     setSelectedIds((prev) => {
       if (prev.includes(order.orderId)) {
         return prev.filter((id) => id !== order.orderId);
       }
       if (prev.length >= MAX_BULK_DELETE_ORDER_IDS) {
-        setActionBanner({
-          tone: "error",
-          text: `You can select up to ${MAX_BULK_DELETE_ORDER_IDS} expired orders at once.`,
-        });
+        deleteProgress.fail(
+          `You can select up to ${MAX_BULK_DELETE_ORDER_IDS} expired orders at once.`,
+          "checking",
+        );
         return prev;
       }
       return [...prev, order.orderId];
@@ -137,7 +152,7 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
   }
 
   function toggleSelectAllVisible() {
-    setActionBanner(null);
+    deleteProgress.reset();
     if (allVisibleSelected) {
       const visibleSet = new Set(eligibleVisibleIds);
       setSelectedIds((prev) => prev.filter((id) => !visibleSet.has(id)));
@@ -154,18 +169,25 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
     });
   }
 
-  async function confirmBulkDelete() {
-    if (selectedIds.length === 0 || deleting) return;
+  async function runBulkDelete(targetIds: string[]) {
+    if (targetIds.length === 0 || deleting) return;
     setDeleting(true);
-    setActionBanner(null);
+    setConfirmOpen(false);
+    setLastAttemptIds(targetIds);
+
+    // Fade matching rows out optimistically right away; restore immediately if refused.
+    setFadingIds(new Set(targetIds));
+    deleteProgress.start();
 
     try {
-      const response = await executeWithStepUp(() =>
-        fetch("/api/dashboard/orders/bulk-delete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderIds: selectedIds }),
-        }),
+      const response = await executeWithStepUp(
+        () =>
+          fetch("/api/dashboard/orders/bulk-delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orderIds: targetIds }),
+          }),
+        { onPhase: (p) => deleteProgress.setPhase(p) },
       );
 
       const data = (await response.json().catch(() => ({}))) as {
@@ -175,33 +197,43 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
         skipped?: Array<{ id: string; reason: string }>;
       };
 
-      setConfirmOpen(false);
-
       if (!response.ok || !data.ok) {
+        setFadingIds(new Set());
         if (data.error === "STEP_UP_REQUIRED") {
-          setActionBanner({ tone: "error", text: "Two-factor verification cancelled." });
-        } else if (data.error !== "2FA_REQUIRED_SETUP") {
-          setActionBanner({
-            tone: "error",
-            text: data.error ?? "Could not delete selected orders.",
-          });
+          deleteProgress.fail("Two-factor verification cancelled.", "verifying_2fa");
+        } else if (data.error === "2FA_REQUIRED_SETUP") {
+          deleteProgress.fail("Enable 2FA first in merchant settings.", "checking");
+        } else {
+          deleteProgress.fail(data.error ?? "Could not delete selected orders.", "working");
         }
         return;
       }
 
-      const deletedCount = Array.isArray(data.deleted) ? data.deleted.length : 0;
+      const deletedList = Array.isArray(data.deleted) ? data.deleted : [];
       const skippedCount = Array.isArray(data.skipped) ? data.skipped.length : 0;
-      const summary =
-        skippedCount > 0
-          ? `Deleted ${deletedCount} expired order${deletedCount === 1 ? "" : "s"} (${skippedCount} skipped).`
-          : `Deleted ${deletedCount} expired order${deletedCount === 1 ? "" : "s"}.`;
 
+      if (deletedList.length > 0) {
+        setOptimisticallyRemovedIds((prev) => {
+          const next = new Set(prev);
+          for (const id of deletedList) next.add(id);
+          return next;
+        });
+      }
+      setFadingIds(new Set());
       setSelectedIds([]);
-      setActionBanner({ tone: "success", text: summary });
+
+      deleteProgress.setPhase("refreshing");
       router.refresh();
+
+      const deletedCount = deletedList.length;
+      const doneText =
+        skippedCount > 0
+          ? `Done: ${deletedCount} order${deletedCount === 1 ? "" : "s"} deleted (${skippedCount} skipped)`
+          : `Done: ${deletedCount} order${deletedCount === 1 ? "" : "s"} deleted`;
+      deleteProgress.succeed(doneText);
     } catch {
-      setConfirmOpen(false);
-      setActionBanner({ tone: "error", text: "Network error. Please try again." });
+      setFadingIds(new Set());
+      deleteProgress.fail("Network error. Please try again.", "working");
     } finally {
       setDeleting(false);
     }
@@ -296,18 +328,13 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
         </div>
       ) : null}
 
-      {actionBanner ? (
-        <p
-          role={actionBanner.tone === "error" ? "alert" : "status"}
-          className={
-            actionBanner.tone === "error"
-              ? "ds-input border border-danger/40 bg-surface px-3.5 py-2.5 text-[12.5px] font-medium text-danger"
-              : "ds-input border border-success/40 bg-surface px-3.5 py-2.5 text-[12.5px] font-medium text-success"
-          }
-        >
-          {actionBanner.text}
-        </p>
-      ) : null}
+      <ActionProgress
+        progress={deleteProgress}
+        refreshLabel="Refreshing list"
+        onRetry={
+          lastAttemptIds.length > 0 ? () => void runBulkDelete(lastAttemptIds) : undefined
+        }
+      />
 
       {/* Confirmation dialog */}
       {confirmOpen ? (
@@ -338,7 +365,7 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
               </Button>
               <button
                 type="button"
-                onClick={() => void confirmBulkDelete()}
+                onClick={() => void runBulkDelete(selectedIds)}
                 disabled={deleting}
                 className="inline-flex min-h-9 items-center justify-center rounded-lg border border-danger/60 bg-danger px-4 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-50"
               >
@@ -380,7 +407,7 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
                       ref={selectAllRef}
                       type="checkbox"
                       checked={allVisibleSelected}
-                      disabled={eligibleVisibleIds.length === 0}
+                      disabled={eligibleVisibleIds.length === 0 || deleting}
                       onChange={toggleSelectAllVisible}
                       aria-label="Select all expired orders on this page"
                       title={
@@ -405,17 +432,23 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
                   const detailHref = `/dashboard/orders/${encodeURIComponent(order.orderId)}`;
                   const deletable = isOrderDeletable(order);
                   const checked = deletable && selectedSet.has(order.orderId);
+                  const isFading = fadingIds.has(order.orderId);
                   const primaryCategories = Array.from(
                     new Set(order.items.map((item) => item.category).filter(Boolean)),
                   ).slice(0, 2);
 
                   return (
-                    <tr key={order.orderId} className="hover:bg-surface-hover/50">
+                    <tr
+                      key={order.orderId}
+                      className={`transition-opacity duration-200 motion-reduce:transition-none ${
+                        isFading ? "pointer-events-none opacity-30" : "hover:bg-surface-hover/50"
+                      }`}
+                    >
                       <td className="px-4 py-3">
                         <input
                           type="checkbox"
                           checked={checked}
-                          disabled={!deletable}
+                          disabled={!deletable || deleting}
                           onChange={() => toggleRow(order)}
                           aria-label={
                             deletable
@@ -482,14 +515,20 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
               const detailHref = `/dashboard/orders/${encodeURIComponent(order.orderId)}`;
               const deletable = isOrderDeletable(order);
               const checked = deletable && selectedSet.has(order.orderId);
+              const isFading = fadingIds.has(order.orderId);
               return (
-                <li key={order.orderId} className="card space-y-2.5 p-4">
+                <li
+                  key={order.orderId}
+                  className={`card space-y-2.5 p-4 transition-opacity duration-200 motion-reduce:transition-none ${
+                    isFading ? "pointer-events-none opacity-30" : ""
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <label className="flex min-w-0 items-center gap-2.5">
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={!deletable}
+                        disabled={!deletable || deleting}
                         onChange={() => toggleRow(order)}
                         aria-label={
                           deletable

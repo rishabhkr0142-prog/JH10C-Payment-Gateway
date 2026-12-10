@@ -52,8 +52,12 @@ export function useStepUpAction() {
   }, [modalOpen, closeWithResult]);
 
   const executeWithStepUp = useCallback(
-    async (doFetch: () => Promise<Response>): Promise<Response> => {
+    async (
+      doFetch: () => Promise<Response>,
+      options?: { onPhase?: (phase: "checking" | "verifying_2fa" | "working") => void },
+    ): Promise<Response> => {
       setNeeds2faSetup(false);
+      options?.onPhase?.("checking");
       const first = await doFetch();
       if (first.status !== 403) return first;
 
@@ -68,11 +72,13 @@ export function useStepUpAction() {
       }
 
       if (data.error === "STEP_UP_REQUIRED") {
+        options?.onPhase?.("verifying_2fa");
         const verified = await new Promise<boolean>((resolve) => {
           resolverRef.current = resolve;
           setModalOpen(true);
         });
         if (verified) {
+          options?.onPhase?.("working");
           return await doFetch();
         }
       }

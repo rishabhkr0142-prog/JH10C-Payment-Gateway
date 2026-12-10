@@ -1,10 +1,18 @@
 import "server-only";
 
 import type { Collection, Filter, WithId } from "mongodb";
+import { logEvent } from "@/lib/audit/log";
 import { COLLECTIONS, getDb } from "@/lib/db";
 import { MAX_UTR_ATTEMPTS } from "@/lib/checkout/utr-attempts";
-import type { OrderDocument, OrderStatus } from "@/lib/models/gateway-types";
+import type { MerchantDocument, OrderDocument, OrderStatus } from "@/lib/models/gateway-types";
+import {
+  AUTO_DELETE_BATCH_LIMIT,
+  AUTO_DELETE_THROTTLE_SECONDS,
+  buildAutoDeleteEligibilityFilter,
+  normalizeAutoDeleteConfig,
+} from "@/lib/orders/cleanup-core";
 import { isOrderDeletable } from "@/lib/orders/details-core";
+import { rateLimit } from "@/lib/rate-limit";
 
 const NOT_DELETED_FILTER: Filter<OrderDocument> = {
   $or: [{ deletedAt: null }, { deletedAt: { $exists: false } }],
@@ -377,4 +385,138 @@ export async function bulkSoftDeleteExpiredOrders(options: {
   }
 
   return { deleted, skipped };
+}
+
+export interface AutoDeleteRunResult {
+  ran: boolean;
+  throttled?: boolean;
+  deletedCount: number;
+}
+
+/**
+ * Shared atomic cleanup for auto-delete expired orders.
+ * Soft-deletes up to `AUTO_DELETE_BATCH_LIMIT` (500) orders where:
+ *  - `merchantId` matches
+ *  - `status === "expired"`
+ *  - `expiresAt <= now - afterMinutes`
+ *  - `deletedAt === null` (unset)
+ *  - NO customer UTR was submitted (`utrSubmissionsCount` missing or 0)
+ * Never modifies paid orders, pending orders, recent expired orders, or orders with submitted UTRs.
+ */
+export async function runAutoDeleteExpiredOrdersForMerchant(options: {
+  merchant: Pick<WithId<MerchantDocument>, "_id" | "autoDeleteExpired">;
+  source: "orders_page" | "create_order" | "cron";
+  nowMs?: number;
+}): Promise<AutoDeleteRunResult> {
+  const config = normalizeAutoDeleteConfig(options.merchant.autoDeleteExpired);
+  if (!config.enabled) {
+    return { ran: false, deletedCount: 0 };
+  }
+
+  const merchantId = options.merchant._id.toHexString();
+  const nowMs = options.nowMs ?? Date.now();
+  const eligibility = buildAutoDeleteEligibilityFilter(merchantId, config.afterMinutes, nowMs);
+  const collection = await ordersCollection();
+
+  const candidates = await collection
+    .find(eligibility as Filter<OrderDocument>, { projection: { _id: 1 } })
+    .sort({ expiresAt: 1 })
+    .limit(AUTO_DELETE_BATCH_LIMIT)
+    .toArray();
+
+  if (candidates.length === 0) {
+    return { ran: true, deletedCount: 0 };
+  }
+
+  const candidateObjectIds = candidates.map((doc) => doc._id);
+  const res = await collection.updateMany(
+    {
+      _id: { $in: candidateObjectIds },
+      ...eligibility,
+    } as Filter<OrderDocument>,
+    {
+      $set: {
+        deletedAt: new Date(nowMs),
+        deletedBy: "system:auto_delete",
+      },
+    },
+  );
+
+  const deletedCount = res.modifiedCount;
+  if (deletedCount > 0) {
+    // Emit one audit entry only when rows were removed; never blocks failure recovery.
+    await logEvent({
+      actorId: "system:auto_delete",
+      actorRole: "system",
+      merchantId,
+      action: "order.auto_deleted",
+      targetType: "order",
+      targetId: merchantId,
+      outcome: "success",
+      meta: {
+        deletedCount,
+        afterMinutes: config.afterMinutes,
+        source: options.source,
+      },
+    });
+  }
+
+  return { ran: true, deletedCount };
+}
+
+/**
+ * Throttled lazy cleanup wrapper (at most once per 10 minutes per merchant).
+ * Skips throttle slot usage completely when `autoDeleteExpired.enabled` is false.
+ */
+export async function maybeRunThrottledAutoDeleteForMerchant(options: {
+  merchant: Pick<WithId<MerchantDocument>, "_id" | "autoDeleteExpired">;
+  source: "orders_page" | "create_order";
+  nowMs?: number;
+}): Promise<AutoDeleteRunResult> {
+  const config = normalizeAutoDeleteConfig(options.merchant.autoDeleteExpired);
+  if (!config.enabled) {
+    return { ran: false, deletedCount: 0 };
+  }
+
+  const merchantId = options.merchant._id.toHexString();
+  const rl = await rateLimit(
+    `autodelete:merchant:${merchantId}`,
+    1,
+    AUTO_DELETE_THROTTLE_SECONDS,
+  );
+  if (!rl.allowed) {
+    return { ran: false, throttled: true, deletedCount: 0 };
+  }
+
+  return runAutoDeleteExpiredOrdersForMerchant(options);
+}
+
+/** Daily Vercel Cron batch runner across all approved merchants with auto-delete enabled. */
+export async function runAutoDeleteCronBatch(options?: {
+  nowMs?: number;
+}): Promise<{ merchantsChecked: number; totalDeleted: number }> {
+  const db = await getDb();
+  const merchants = await db
+    .collection<MerchantDocument>(COLLECTIONS.merchants)
+    .find(
+      { status: "approved", "autoDeleteExpired.enabled": true },
+      { projection: { _id: 1, autoDeleteExpired: 1 } },
+    )
+    .limit(250)
+    .toArray();
+
+  let totalDeleted = 0;
+  for (const merchant of merchants) {
+    const res = await runAutoDeleteExpiredOrdersForMerchant({
+      merchant,
+      source: "cron",
+      nowMs: options?.nowMs,
+    });
+    totalDeleted += res.deletedCount;
+  }
+
+  return {
+    merchantsChecked: merchants.length,
+    totalDeleted,
+  };
 }

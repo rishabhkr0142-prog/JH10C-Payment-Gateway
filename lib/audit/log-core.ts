@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   "webhook.updated",
   "allowed_domains.updated",
   "store_profile.updated",
+  "auto_delete.updated",
   "upi.changed",
   "upi.change_requested",
   "upi.failed_auth",
@@ -41,6 +42,7 @@ export const AUDIT_ACTIONS = [
   "order.utr_submitted",
   "order.paid",
   "order.bulk_deleted",
+  "order.auto_deleted",
   "admin.created",
   "admin.removed",
   "merchant.access_granted",
@@ -71,6 +73,7 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "webhook.updated": { label: "Webhook URL updated", group: "security" },
   "allowed_domains.updated": { label: "Allowed website domains updated", group: "security" },
   "store_profile.updated": { label: "Store display settings updated", group: "security" },
+  "auto_delete.updated": { label: "Auto-delete expired orders setting updated", group: "security" },
   "upi.changed": { label: "UPI ID updated", group: "security" },
   "upi.change_requested": { label: "UPI ID change requested", group: "security" },
   "upi.failed_auth": { label: "UPI ID update authentication failed", group: "security" },
@@ -96,6 +99,7 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "order.utr_submitted": { label: "Customer UTR submitted", group: "orders" },
   "order.paid": { label: "Order marked paid", group: "orders" },
   "order.bulk_deleted": { label: "Expired orders deleted", group: "orders" },
+  "order.auto_deleted": { label: "Expired orders auto-deleted", group: "orders" },
 
   "admin.created": { label: "Admin added", group: "admin", adminOnly: true },
   "admin.removed": { label: "Admin removed", group: "admin", adminOnly: true },
@@ -171,6 +175,8 @@ export const ALLOWED_META_KEYS = new Set<string>([
   "deletedCount",
   "skippedCount",
   "orderIds",
+  "enabled",
+  "afterMinutes",
 ]);
 
 const FORBIDDEN_SECRET_PATTERNS = [

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { sanitizeCheckoutStoreName } from "@/lib/checkout/display";
 import { requireApiKey } from "@/lib/auth/gateway-guard";
 import { log, publicError } from "@/lib/logging";
@@ -8,6 +8,7 @@ import {
   expireOrderIfDue,
   findOrderByExternalId,
   insertOrderWithSnapshot,
+  maybeRunThrottledAutoDeleteForMerchant,
 } from "@/lib/models/orders";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
@@ -156,6 +157,21 @@ export async function POST(request: Request) {
       details: { orderId },
       ip,
     });
+
+    try {
+      after(async () => {
+        try {
+          await maybeRunThrottledAutoDeleteForMerchant({
+            merchant,
+            source: "create_order",
+          });
+        } catch {
+          /* best-effort throttled cleanup */
+        }
+      });
+    } catch {
+      /* ignore outside Next request context */
+    }
 
     return NextResponse.json(formatOrderCreatedPayload(created), {
       status: 201,

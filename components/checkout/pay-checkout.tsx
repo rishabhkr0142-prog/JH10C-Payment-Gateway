@@ -604,7 +604,7 @@ export function PayCheckout({
                     setUtrError(null);
                     setTimeout(() => utrInputRef.current?.focus(), 0);
                   }}
-                  className="text-[12px] font-medium text-accent-fg underline underline-offset-4 hover:text-fg"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface px-4 text-[13px] font-medium text-fg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Entered wrong UTR? Try again ({attemptsLeft} of {MAX_UTR_ATTEMPTS} left)
                 </button>

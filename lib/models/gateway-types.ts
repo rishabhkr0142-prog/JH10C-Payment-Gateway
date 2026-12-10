@@ -71,6 +71,11 @@ export interface MerchantTotpState {
   lockedUntil?: Date | null;
 }
 
+export interface AutoDeleteExpiredConfig {
+  enabled: boolean;
+  afterMinutes: number;
+}
+
 export interface MerchantDocument {
   email: string;
   passwordHash: string;
@@ -111,6 +116,8 @@ export interface MerchantDocument {
   backupCodes?: string[];
   /** Customer website origins allowed to embed `/pay/[orderId]?embed=1`. */
   allowedOrigins?: string[];
+  /** Optional merchant setting to automatically soft-delete stale un-submitted expired orders. */
+  autoDeleteExpired?: AutoDeleteExpiredConfig;
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;
@@ -144,6 +151,7 @@ export interface MerchantView {
   totpEnabledAt: string | null;
   backupCodesRemaining: number;
   allowedOrigins: string[];
+  autoDeleteExpired: AutoDeleteExpiredConfig;
   mode: "test" | "live";
   branding: MerchantBranding;
   createdAt: string;

@@ -30,7 +30,7 @@ describe("Bulk delete API route security & atomic race protection", () => {
     assert.equal((AUDIT_ACTIONS as readonly string[]).includes("order.bulk_deleted"), true);
 
     const routeSrc = readWorkspaceFile("app/api/dashboard/orders/bulk-delete/route.ts");
-    assert.match(routeSrc, /requireMerchantCookie\(request\)/);
+    assert.match(routeSrc, /verifyMerchantToken\(/);
     assert.match(routeSrc, /requireStepUp\(request\)/);
     assert.match(routeSrc, /MAX_BULK_DELETE_ORDER_IDS/);
     assert.match(routeSrc, /OBJECT_ID_HEX_RE/);
