@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Collection, Filter, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import { MAX_UTR_ATTEMPTS } from "@/lib/checkout/utr-attempts";
 import type { OrderDocument, OrderStatus } from "@/lib/models/gateway-types";
 import { isOrderDeletable } from "@/lib/orders/details-core";
 
@@ -187,7 +188,7 @@ export async function recordCustomerSubmittedUtr(
       status: "pending",
       $or: [
         { utrSubmissionsCount: { $exists: false } },
-        { utrSubmissionsCount: { $lt: 3 } },
+        { utrSubmissionsCount: { $lt: MAX_UTR_ATTEMPTS } },
       ],
     },
     {
@@ -205,7 +206,7 @@ export async function recordCustomerSubmittedUtr(
   }
 
   const latest = await findOrderById(orderId);
-  if (latest && latest.status === "pending" && (latest.utrSubmissionsCount ?? 0) >= 3) {
+  if (latest && latest.status === "pending" && (latest.utrSubmissionsCount ?? 0) >= MAX_UTR_ATTEMPTS) {
     return { ok: false, code: "MAX_SUBMISSIONS" };
   }
   return { ok: false, code: "NOT_PENDING" };

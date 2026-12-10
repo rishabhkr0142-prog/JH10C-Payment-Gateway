@@ -11,6 +11,13 @@ import {
   buildCheckoutPostMessage,
   type CheckoutMessageType,
 } from "@/lib/checkout/display";
+import {
+  MAX_UTR_ATTEMPTS,
+  computeAttemptsLeft,
+  formatUtrLimitWarning,
+  isValidUtrDigits,
+  normalizeDigitsOnlyUtr,
+} from "@/lib/checkout/utr-attempts";
 import type { OrderStatus } from "@/lib/models/gateway-types";
 import { formatPaise } from "@/lib/money";
 import type { ComputedOrderLineItem } from "@/lib/orders/details-core";
@@ -36,13 +43,13 @@ export interface CheckoutOrderProps {
   upiLink: string;
   qrDataUrl: string;
   initialHasUtr: boolean;
+  initialUtrAttemptsUsed?: number;
   returnUrl: string | null;
   isEmbed: boolean;
   validatedParentOrigin: string | null;
   supportEmail: string;
 }
 
-const UTR_RE = /^\d{12}$/;
 const POLL_INTERVAL_MS = 4000;
 
 function formatTimer(totalSeconds: number): string {
@@ -70,6 +77,7 @@ export function PayCheckout({
   upiLink,
   qrDataUrl,
   initialHasUtr,
+  initialUtrAttemptsUsed = 0,
   returnUrl,
   isEmbed,
   validatedParentOrigin,
@@ -78,6 +86,8 @@ export function PayCheckout({
   const [status, setStatus] = useState<OrderStatus>(initialStatus);
   const [secondsLeft, setSecondsLeft] = useState<number>(initialSecondsLeft);
   const [utrInput, setUtrInput] = useState("");
+  const [confirmingUtr, setConfirmingUtr] = useState(false);
+  const [attemptsUsed, setAttemptsUsed] = useState<number>(initialUtrAttemptsUsed);
   const [utrSubmitted, setUtrSubmitted] = useState<boolean>(initialHasUtr);
   const [submitting, setSubmitting] = useState(false);
   const [utrError, setUtrError] = useState<string | null>(null);
@@ -86,7 +96,9 @@ export function PayCheckout({
   );
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
+  const attemptsLeft = computeAttemptsLeft(attemptsUsed);
   const sentTerminalRef = useRef<OrderStatus | null>(null);
+  const utrInputRef = useRef<HTMLInputElement | null>(null);
 
   const postToParent = useCallback(
     (type: CheckoutMessageType) => {
@@ -194,17 +206,44 @@ export function PayCheckout({
     };
   }, [status, pollStatus]);
 
-  async function onSubmitUtr(event: FormEvent<HTMLFormElement>) {
+  function onPrepareUtrConfirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setUtrError(null);
 
-    const cleaned = utrInput.trim();
-    if (!UTR_RE.test(cleaned)) {
+    if (attemptsLeft <= 0) {
+      return;
+    }
+
+    const cleaned = normalizeDigitsOnlyUtr(utrInput);
+    if (!isValidUtrDigits(cleaned)) {
+      setUtrError("Enter a valid 12-digit UTR number.");
+      return;
+    }
+
+    setUtrInput(cleaned);
+    setConfirmingUtr(true);
+  }
+
+  function handleEditUtr() {
+    setConfirmingUtr(false);
+    setUtrError(null);
+    setTimeout(() => {
+      utrInputRef.current?.focus();
+    }, 0);
+  }
+
+  async function submitConfirmedUtr() {
+    if (submitting || attemptsLeft <= 0) return;
+
+    const cleaned = normalizeDigitsOnlyUtr(utrInput);
+    if (!isValidUtrDigits(cleaned)) {
+      setConfirmingUtr(false);
       setUtrError("Enter a valid 12-digit UTR number.");
       return;
     }
 
     setSubmitting(true);
+    setUtrError(null);
     try {
       const response = await fetch(`/api/pay/${encodeURIComponent(orderId)}/utr`, {
         method: "POST",
@@ -214,21 +253,37 @@ export function PayCheckout({
 
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
+        status?: OrderStatus;
         error?: string;
         message?: string;
       };
 
       if (!response.ok || !data.ok) {
+        if (response.status === 429 && data.error && /maximum/i.test(data.error)) {
+          setAttemptsUsed(MAX_UTR_ATTEMPTS);
+          setConfirmingUtr(false);
+        } else {
+          setConfirmingUtr(false);
+        }
         setUtrError(data.error ?? "Could not submit UTR.");
         return;
       }
 
-      setUtrSubmitted(true);
+      setAttemptsUsed((prev) => Math.min(MAX_UTR_ATTEMPTS, prev + 1));
+      setConfirmingUtr(false);
       setUtrInput("");
+
+      if (data.status === "paid") {
+        setStatus("paid");
+        return;
+      }
+
+      setUtrSubmitted(true);
       setUtrSuccessMessage(
         data.message ?? "UTR received. Waiting for payment confirmation.",
       );
     } catch {
+      setConfirmingUtr(false);
       setUtrError("Network error. Please try again.");
     } finally {
       setSubmitting(false);
@@ -497,43 +552,115 @@ export function PayCheckout({
             <ol className="space-y-1 rounded-xl border border-line bg-surface p-3 text-[12px] leading-relaxed text-fg-muted">
               <li>1) Pay exact amount ({formatPaise(amountPaise)})</li>
               <li>2) Copy the 12-digit UTR / reference number from your UPI app</li>
-              <li>3) Paste it below and press Submit</li>
+              <li>3) Paste it below, check it, and confirm submit</li>
             </ol>
 
-            {utrSubmitted ? (
+            {attemptsLeft <= 0 ? (
+              <div
+                role="alert"
+                className="space-y-1.5 rounded-xl border border-danger/40 bg-surface p-4 text-center"
+              >
+                <p className="text-[13px] font-semibold text-danger">
+                  No attempts left for this order. Contact the store support.
+                </p>
+                {utrSubmitted ? (
+                  <p className="text-[12px] text-fg-muted">
+                    {utrSuccessMessage ?? "Checking your latest submitted UTR…"}
+                  </p>
+                ) : null}
+              </div>
+            ) : utrSubmitted ? (
               <div
                 role="status"
                 aria-live="polite"
-                className="flex items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5"
+                className="space-y-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5"
               >
-                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="h-5 w-5 animate-spin text-accent-fg motion-reduce:hidden"
-                    fill="none"
-                  >
-                    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
-                    <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-                  </svg>
-                  <span className="hidden font-mono text-[11px] text-accent-fg motion-reduce:inline">
-                    ...
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-5 w-5 animate-spin text-accent-fg motion-reduce:hidden"
+                      fill="none"
+                    >
+                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+                      <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                    <span className="hidden font-mono text-[11px] text-accent-fg motion-reduce:inline">
+                      ...
+                    </span>
                   </span>
-                </span>
-                <div>
-                  <p className="text-[13px] font-medium text-fg">Waiting for confirmation</p>
-                  <p className="text-[12px] text-fg-muted">
-                    {utrSuccessMessage ?? "UTR received. Waiting for payment confirmation."}
-                  </p>
+                  <div>
+                    <p className="text-[13px] font-medium text-fg">Waiting for confirmation</p>
+                    <p className="text-[12px] text-fg-muted">
+                      {utrSuccessMessage ?? "UTR received. Waiting for payment confirmation."}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUtrSubmitted(false);
+                    setConfirmingUtr(false);
+                    setUtrError(null);
+                    setTimeout(() => utrInputRef.current?.focus(), 0);
+                  }}
+                  className="text-[12px] font-medium text-accent-fg underline underline-offset-4 hover:text-fg"
+                >
+                  Entered wrong UTR? Try again ({attemptsLeft} of {MAX_UTR_ATTEMPTS} left)
+                </button>
+              </div>
+            ) : confirmingUtr ? (
+              <div
+                role="region"
+                aria-label="Confirm UTR number"
+                className="space-y-3 rounded-xl border border-line-strong bg-surface p-4"
+              >
+                <p className="text-[12.5px] font-medium text-fg">
+                  Check this UTR. Wrong UTR uses one attempt.
+                </p>
+                <div className="rounded-lg border border-line bg-ink px-3 py-2.5 text-center font-mono text-xl font-semibold tracking-[0.14em] text-fg">
+                  {utrInput}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    onClick={handleEditUtr}
+                    disabled={submitting}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    onClick={() => void submitConfirmedUtr()}
+                    disabled={submitting}
+                  >
+                    {submitting ? "Submitting…" : "Confirm and submit"}
+                  </Button>
+                </div>
+                <p className="text-center font-mono text-[11px] text-fg-muted">
+                  Attempts left: {attemptsLeft} of {MAX_UTR_ATTEMPTS}
+                </p>
               </div>
             ) : (
-              <form onSubmit={onSubmitUtr} className="space-y-3" noValidate>
+              <form onSubmit={onPrepareUtrConfirm} className="space-y-3" noValidate>
+                <p
+                  role="note"
+                  className="rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-[12px] leading-relaxed text-fg"
+                >
+                  {formatUtrLimitWarning()}
+                </p>
+
                 <Field
                   label="12-digit UTR / reference number"
                   htmlFor="checkout-utr"
                   hint="Example: 412345678901"
                 >
                   <input
+                    ref={utrInputRef}
                     id="checkout-utr"
                     type="text"
                     inputMode="numeric"
@@ -543,13 +670,17 @@ export function PayCheckout({
                     required
                     value={utrInput}
                     onChange={(event) => {
-                      setUtrInput(event.target.value);
+                      setUtrInput(normalizeDigitsOnlyUtr(event.target.value));
                       setUtrError(null);
                     }}
                     placeholder="123456789012"
                     className={inputClass}
                   />
                 </Field>
+
+                <p className="font-mono text-[11.5px] text-fg-muted">
+                  Attempts left: {attemptsLeft} of {MAX_UTR_ATTEMPTS}
+                </p>
 
                 {utrError ? (
                   <p
@@ -567,7 +698,7 @@ export function PayCheckout({
                   className="w-full"
                   disabled={submitting}
                 >
-                  {submitting ? "Submitting UTR…" : "Submit UTR"}
+                  Continue
                 </Button>
               </form>
             )}

@@ -158,6 +158,7 @@ export default async function PayPage({
       upiLink={upiLink}
       qrDataUrl={qrDataUrl}
       initialHasUtr={Boolean(order.submittedUtr)}
+      initialUtrAttemptsUsed={order.utrSubmissionsCount ?? 0}
       returnUrl={safeReturnUrl}
       isEmbed={isEmbed}
       validatedParentOrigin={framing.validatedParentOrigin}
