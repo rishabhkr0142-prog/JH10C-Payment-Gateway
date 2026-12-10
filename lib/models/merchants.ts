@@ -17,6 +17,11 @@ import {
 } from "@/lib/audit/log-core";
 import { toSafeAdminMerchantView } from "@/lib/auth/role-core";
 import { normalizeStoredOrigins } from "@/lib/checkout/allowed-origins";
+import {
+  BRANDING_COOLDOWN_MS,
+  computeBrandingCooldown,
+  resolveMerchantCheckoutBranding,
+} from "@/lib/checkout/branding";
 import { sanitizeCheckoutStoreName } from "@/lib/checkout/display";
 import { normalizeAutoDeleteConfig } from "@/lib/orders/cleanup-core";
 import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes";
@@ -32,6 +37,7 @@ import {
 import type {
   AdminMerchantView,
   ForwardingConfirmation,
+  MerchantCheckoutBranding,
   MerchantDocument,
   MerchantInboundStats,
   MerchantStatus,
@@ -147,6 +153,20 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
       logoUrl: document.branding?.logoUrl || "",
       color: document.branding?.color || "#ffffff",
     },
+    checkoutBranding: (() => {
+      const resolved = resolveMerchantCheckoutBranding(document);
+      return {
+        storeName: resolved.storeName,
+        logoUrl: resolved.logoUrl,
+        brandColor: resolved.brandColor,
+        mode: resolved.mode,
+        supportLine: resolved.supportLine,
+        updatedAt: resolved.updatedAt,
+      };
+    })(),
+    lastBrandingChangeAt: document.lastBrandingChangeAt
+      ? new Date(document.lastBrandingChangeAt).toISOString()
+      : null,
     createdAt: document.createdAt,
   };
 }
@@ -1232,6 +1252,100 @@ export async function updateMerchant(
     { _id: new ObjectId(merchantId) },
     { $set: { ...patch, updatedAt: new Date().toISOString() } },
   );
+}
+
+export type UpdateCheckoutBrandingAtomicResult =
+  | {
+      ok: true;
+      merchant: MerchantDocumentWithId;
+      lastBrandingChangeAt: Date;
+    }
+  | {
+      ok: false;
+      code: "NOT_FOUND" | "NOT_APPROVED" | "COOLDOWN";
+      nextChangeAt?: string;
+    };
+
+/**
+ * Atomically persists `checkoutBranding` + `lastBrandingChangeAt` (Date) while enforcing
+ * the 72-hour cooldown inside the MongoDB filter so concurrent requests cannot both pass.
+ * Only `super_admin` (`cooldownBypassed: true`) skips the cooldown filter.
+ */
+export async function updateMerchantCheckoutBrandingAtomic(options: {
+  merchantId: string;
+  checkoutBranding: MerchantCheckoutBranding;
+  cooldownBypassed: boolean;
+  nowDate?: Date;
+}): Promise<UpdateCheckoutBrandingAtomicResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(options.merchantId)) {
+    return { ok: false, code: "NOT_FOUND" };
+  }
+
+  const nowDate = options.nowDate ?? new Date();
+  const nowIso = nowDate.toISOString();
+  const cutoffDate = new Date(nowDate.getTime() - BRANDING_COOLDOWN_MS);
+  const collection = await merchantsCollection();
+
+  const objectId = new ObjectId(options.merchantId);
+  const filter: Filter<MerchantDocument> = options.cooldownBypassed
+    ? { _id: objectId, status: "approved" }
+    : {
+        $and: [
+          { _id: objectId, status: "approved" },
+          {
+            $or: [
+              { lastBrandingChangeAt: null },
+              { lastBrandingChangeAt: { $exists: false } },
+              { lastBrandingChangeAt: { $lte: cutoffDate } },
+            ],
+          },
+        ],
+      };
+
+  const brandingWithTimestamp: MerchantCheckoutBranding = {
+    ...options.checkoutBranding,
+    updatedAt: nowIso,
+  };
+
+  const updated = await collection.findOneAndUpdate(
+    filter,
+    {
+      $set: {
+        checkoutBranding: brandingWithTimestamp,
+        lastBrandingChangeAt: nowDate,
+        businessName: brandingWithTimestamp.storeName,
+        branding: {
+          name: brandingWithTimestamp.storeName,
+          logoUrl: brandingWithTimestamp.logoUrl,
+          color: brandingWithTimestamp.brandColor,
+        },
+        updatedAt: nowIso,
+      },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (updated) {
+    return {
+      ok: true,
+      merchant: updated as MerchantDocumentWithId,
+      lastBrandingChangeAt: nowDate,
+    };
+  }
+
+  const latest = await findMerchantById(options.merchantId);
+  if (!latest) return { ok: false, code: "NOT_FOUND" };
+  if (resolveMerchantStatus(latest) !== "approved") {
+    return { ok: false, code: "NOT_APPROVED" };
+  }
+
+  const cooldown = computeBrandingCooldown(latest.lastBrandingChangeAt, false, nowDate.getTime());
+  return {
+    ok: false,
+    code: "COOLDOWN",
+    nextChangeAt: cooldown.nextChangeAt ?? new Date(nowDate.getTime() + BRANDING_COOLDOWN_MS).toISOString(),
+  };
 }
 
 /** Used by the signup retry loop when an inboxId collides. */

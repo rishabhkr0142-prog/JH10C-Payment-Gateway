@@ -9,6 +9,7 @@ import {
   formatCheckoutDescription,
   sanitizeCheckoutStoreName,
 } from "@/lib/checkout/display";
+import { resolveMerchantCheckoutBranding } from "@/lib/checkout/branding";
 import { buildCheckoutFramingPolicy } from "@/lib/checkout/embed-policy";
 import { getSiteSettings } from "@/lib/data";
 import { findMerchantById } from "@/lib/models/merchants";
@@ -87,15 +88,11 @@ export default async function PayPage({
     );
   }
 
-  const storeName = sanitizeCheckoutStoreName(
-    [
-      merchant?.branding?.name,
-      merchant?.businessName,
-      order.merchantNameSnapshot,
-      merchant?.discordUsername,
-    ],
-    "Verified Store",
+  const checkoutBranding = resolveMerchantCheckoutBranding(
+    merchant,
+    order.merchantNameSnapshot,
   );
+  const storeName = checkoutBranding.storeName;
   const rawDescription = (order.description ?? "").trim();
   const description = rawDescription
     ? rawDescription
@@ -165,6 +162,7 @@ export default async function PayPage({
       upiLink={upiLink}
       qrDataUrl={qrDataUrl}
       initialHasUtr={Boolean(order.submittedUtr)}
+      branding={checkoutBranding}
       returnUrl={safeReturnUrl}
       isEmbed={isEmbed}
       validatedParentOrigin={framing.validatedParentOrigin}

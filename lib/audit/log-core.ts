@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   "webhook.updated",
   "allowed_domains.updated",
   "store_profile.updated",
+  "checkout_design.updated",
   "auto_delete.updated",
   "upi.changed",
   "upi.change_requested",
@@ -73,6 +74,7 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "webhook.updated": { label: "Webhook URL updated", group: "security" },
   "allowed_domains.updated": { label: "Allowed website domains updated", group: "security" },
   "store_profile.updated": { label: "Store display settings updated", group: "security" },
+  "checkout_design.updated": { label: "Checkout design updated", group: "security" },
   "auto_delete.updated": { label: "Auto-delete expired orders setting updated", group: "security" },
   "upi.changed": { label: "UPI ID updated", group: "security" },
   "upi.change_requested": { label: "UPI ID change requested", group: "security" },
@@ -177,6 +179,8 @@ export const ALLOWED_META_KEYS = new Set<string>([
   "orderIds",
   "enabled",
   "afterMinutes",
+  "changedFields",
+  "cooldownBypassed",
 ]);
 
 const FORBIDDEN_SECRET_PATTERNS = [

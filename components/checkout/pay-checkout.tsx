@@ -1,12 +1,26 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/logo";
 import { Field, inputClass } from "@/components/admin/form-controls";
 import { BRAND } from "@/lib/brand";
+import {
+  DEFAULT_CHECKOUT_BRANDING,
+  getCheckoutThemeCssVars,
+  type CheckoutBrandingView,
+} from "@/lib/checkout/branding";
 import {
   buildCheckoutPostMessage,
   type CheckoutMessageType,
@@ -45,6 +59,8 @@ export interface CheckoutOrderProps {
   isEmbed: boolean;
   validatedParentOrigin: string | null;
   supportEmail: string;
+  branding?: CheckoutBrandingView;
+  previewMode?: boolean;
 }
 
 const POLL_INTERVAL_MS = 4000;
@@ -78,7 +94,22 @@ export function PayCheckout({
   isEmbed,
   validatedParentOrigin,
   supportEmail,
+  branding,
+  previewMode = false,
 }: CheckoutOrderProps) {
+  const effectiveBranding: CheckoutBrandingView = branding ?? {
+    ...DEFAULT_CHECKOUT_BRANDING,
+    storeName: storeName || DEFAULT_CHECKOUT_BRANDING.storeName,
+  };
+  const effectiveStoreName = effectiveBranding.storeName || storeName || DEFAULT_CHECKOUT_BRANDING.storeName;
+  const effectiveLogoUrl = effectiveBranding.logoUrl;
+  const effectiveSupportLine = effectiveBranding.supportLine;
+
+  const themeVars = useMemo(
+    () => getCheckoutThemeCssVars(effectiveBranding) as CSSProperties,
+    [effectiveBranding],
+  );
+
   const [status, setStatus] = useState<OrderStatus>(initialStatus);
   const [secondsLeft, setSecondsLeft] = useState<number>(initialSecondsLeft);
   const [utrInput, setUtrInput] = useState("");
@@ -96,7 +127,7 @@ export function PayCheckout({
 
   const postToParent = useCallback(
     (type: CheckoutMessageType) => {
-      if (!isEmbed || !validatedParentOrigin) return;
+      if (previewMode || !isEmbed || !validatedParentOrigin) return;
       if (typeof window === "undefined" || window.parent === window) return;
       // Strict origin-scoped postMessage handshake (never "*").
       window.parent.postMessage(
@@ -104,12 +135,12 @@ export function PayCheckout({
         validatedParentOrigin,
       );
     },
-    [isEmbed, validatedParentOrigin, orderId],
+    [previewMode, isEmbed, validatedParentOrigin, orderId],
   );
 
   // Notify parent iframe host once when payment reaches a terminal state.
   useEffect(() => {
-    if (!isEmbed || !validatedParentOrigin) return;
+    if (previewMode || !isEmbed || !validatedParentOrigin) return;
     if (status === "paid" && sentTerminalRef.current !== "paid") {
       sentTerminalRef.current = "paid";
       postToParent("success");
@@ -117,19 +148,20 @@ export function PayCheckout({
       sentTerminalRef.current = "expired";
       postToParent("expired");
     }
-  }, [isEmbed, validatedParentOrigin, status, postToParent]);
+  }, [previewMode, isEmbed, validatedParentOrigin, status, postToParent]);
 
   // On standalone full-page checkout (mobile redirect flow), return to the merchant's
   // returnUrl cleanly after payment confirmation while keeping a manual fallback link.
   useEffect(() => {
-    if (isEmbed || status !== "paid" || !returnUrl) return;
+    if (previewMode || isEmbed || status !== "paid" || !returnUrl) return;
     const timer = setTimeout(() => {
       window.location.assign(returnUrl);
     }, 2200);
     return () => clearTimeout(timer);
-  }, [isEmbed, status, returnUrl]);
+  }, [previewMode, isEmbed, status, returnUrl]);
 
   const pollStatus = useCallback(async () => {
+    if (previewMode) return;
     try {
       const response = await fetch(`/api/pay/${encodeURIComponent(orderId)}/status`, {
         cache: "no-store",
@@ -148,24 +180,25 @@ export function PayCheckout({
     } catch {
       /* ignore transient network glitches while polling */
     }
-  }, [orderId]);
+  }, [previewMode, orderId]);
 
   useEffect(() => {
-    if (status !== "pending") return;
+    if (previewMode || status !== "pending") return;
     const tick = setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(tick);
-  }, [status]);
+  }, [previewMode, status]);
 
   useEffect(() => {
+    if (previewMode) return;
     if (status === "pending" && secondsLeft === 0) {
       void pollStatus();
     }
-  }, [status, secondsLeft, pollStatus]);
+  }, [previewMode, status, secondsLeft, pollStatus]);
 
   useEffect(() => {
-    if (status !== "pending") return;
+    if (previewMode || status !== "pending") return;
 
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -224,6 +257,11 @@ export function PayCheckout({
 
   async function submitConfirmedUtr() {
     if (submitting) return;
+    if (previewMode) {
+      setConfirmingUtr(false);
+      setUtrError("Preview mode only — live checkout submits this UTR for matching.");
+      return;
+    }
 
     const cleaned = normalizeDigitsOnlyUtr(utrInput);
     if (!isValidUtrDigits(cleaned)) {
@@ -292,6 +330,7 @@ export function PayCheckout({
 
   return (
     <main
+      style={themeVars}
       className={
         isEmbed
           ? "w-full bg-ink text-fg"
@@ -307,11 +346,22 @@ export function PayCheckout({
       >
         {/* Merchant identity & amount header */}
         <header className="flex items-start justify-between gap-3 border-b border-line pb-4">
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[18px] font-semibold tracking-[-0.025em] text-fg sm:text-[20px]">
-              {storeName}
-            </h1>
-            <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{description}</p>
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            {effectiveLogoUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={effectiveLogoUrl}
+                alt={`${effectiveStoreName} logo`}
+                referrerPolicy="no-referrer"
+                className="h-9 max-h-9 w-auto max-w-[96px] shrink-0 rounded-md border border-line bg-surface object-contain p-0.5"
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-[18px] font-semibold tracking-[-0.025em] text-fg sm:text-[20px]">
+                {effectiveStoreName}
+              </h1>
+              <p className="mt-0.5 truncate text-[12.5px] text-fg-muted">{description}</p>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-start gap-2.5">
@@ -676,19 +726,40 @@ export function PayCheckout({
           </>
         ) : null}
 
-        {/* Payer safety note, support line, and Secured by footer */}
+        {/* Payer safety note, support line, Terms/Privacy links, and Secured by footer */}
         <footer className="space-y-2.5 border-t border-line pt-3 text-center">
           <p className="text-[11px] leading-relaxed text-fg-subtle">
             Pay the exact amount shown. A different amount will not match automatically.
           </p>
           <p className="text-[11px] text-fg-muted">
-            {supportEmail
-              ? `Support: ${supportEmail}`
-              : "Need help? Contact the store support team."}
+            {effectiveSupportLine
+              ? effectiveSupportLine
+              : supportEmail
+                ? `Support: ${supportEmail}`
+                : "Need help? Contact the store support team."}
           </p>
           <div className="flex items-center justify-center gap-2 pt-0.5 text-[11px] font-medium text-fg-subtle">
             <span>Secured by {BRAND.name}</span>
             <Logo size="sm" asLink={false} />
+          </div>
+          <div className="flex items-center justify-center gap-3 text-[11px] text-fg-subtle">
+            <Link
+              href="/terms"
+              target={isEmbed ? "_blank" : undefined}
+              rel={isEmbed ? "noopener noreferrer" : undefined}
+              className="underline underline-offset-4 hover:text-fg"
+            >
+              Terms
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/privacy"
+              target={isEmbed ? "_blank" : undefined}
+              rel={isEmbed ? "noopener noreferrer" : undefined}
+              className="underline underline-offset-4 hover:text-fg"
+            >
+              Privacy
+            </Link>
           </div>
         </footer>
       </div>

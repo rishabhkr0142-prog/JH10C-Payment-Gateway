@@ -9,6 +9,17 @@ export interface MerchantBranding {
   color: string;
 }
 
+export type CheckoutThemeMode = "dark" | "light";
+
+export interface MerchantCheckoutBranding {
+  storeName: string;
+  logoUrl: string;
+  brandColor: string;
+  mode: CheckoutThemeMode;
+  supportLine: string;
+  updatedAt: string | null;
+}
+
 export const MERCHANT_STATUSES = [
   "pending",
   "approved",
@@ -120,6 +131,10 @@ export interface MerchantDocument {
   autoDeleteExpired?: AutoDeleteExpiredConfig;
   mode: "test" | "live";
   branding: MerchantBranding;
+  /** Payer checkout appearance customized via `/dashboard/checkout-design`. */
+  checkoutBranding?: MerchantCheckoutBranding | null;
+  /** Timestamp of last checkout branding update (72-hour cooldown gate). */
+  lastBrandingChangeAt?: Date | string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -154,6 +169,8 @@ export interface MerchantView {
   autoDeleteExpired: AutoDeleteExpiredConfig;
   mode: "test" | "live";
   branding: MerchantBranding;
+  checkoutBranding: MerchantCheckoutBranding;
+  lastBrandingChangeAt: string | null;
   createdAt: string;
 }
 

@@ -356,6 +356,7 @@ export default async function DashboardSetupPage() {
           <li>✓ Product prices are loaded on the server from your database or catalog (never from client input).</li>
           <li>✓ Browser <code className="font-mono text-fg">onSuccess</code> only triggers a server check; your server calls <code className="font-mono text-fg">GET /api/orders/{"{orderId}"}</code> and checks both <code className="font-mono text-fg">status === &quot;paid&quot;</code> and matching <code className="font-mono text-fg">amountPaise</code> before fulfilling.</li>
           <li>✓ Every checkout reuses a stored <code className="font-mono text-fg">externalOrderId</code> for idempotency so double-clicks never create duplicate orders.</li>
+          <li>✓ Optional: customize your checkout store name, logo, colors, mode, and support line under <Link href="/dashboard/checkout-design" className="text-accent-fg underline underline-offset-4">Checkout design</Link> (limited to once every 72 hours).</li>
           <li>✓ Two-factor authentication (2FA) is enabled and both Rs 1 and Rs 300 test checkouts succeeded.</li>
         </ul>
       </section>

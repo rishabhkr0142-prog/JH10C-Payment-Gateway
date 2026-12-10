@@ -38,6 +38,7 @@ export const MERCHANT_SIDEBAR_ITEMS: readonly ConsoleNavItem[] = [
   { label: "API key", href: "/dashboard/api-key", icon: "key" },
   { label: "Email forwarding", href: "/dashboard/forwarding", icon: "mail" },
   { label: "Webhook", href: "/dashboard/webhook", icon: "webhook" },
+  { label: "Checkout design", href: "/dashboard/checkout-design", icon: "palette" },
   { label: "Leave a review", href: "/dashboard/review", icon: "review" },
   { label: "Audit logs", href: "/dashboard/audit-logs", icon: "audit" },
   { label: "Settings", href: "/dashboard/settings", icon: "settings" },

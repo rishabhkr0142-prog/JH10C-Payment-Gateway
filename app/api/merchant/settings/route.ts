@@ -3,7 +3,7 @@ import { requireStepUp } from "@/lib/auth/gateway-guard";
 import { validateAllowedOriginsList } from "@/lib/checkout/allowed-origins";
 import { writeAudit } from "@/lib/models/audit";
 import { findMerchantById, merchantIdString, updateMerchant } from "@/lib/models/merchants";
-import type { AutoDeleteExpiredConfig } from "@/lib/models/gateway-types";
+import type { AutoDeleteExpiredConfig, MerchantCheckoutBranding } from "@/lib/models/gateway-types";
 import { validateAutoDeleteInput } from "@/lib/orders/cleanup-core";
 import { clientIp } from "@/lib/rate-limit";
 import { validateWebhookUrl } from "@/lib/validation-gateway";
@@ -67,6 +67,7 @@ export async function PATCH(request: Request) {
     allowedOrigins?: string[];
     businessName?: string;
     branding?: { name: string; logoUrl: string; color: string };
+    checkoutBranding?: MerchantCheckoutBranding;
     autoDeleteExpired?: AutoDeleteExpiredConfig;
   } = {};
 
@@ -132,6 +133,12 @@ export async function PATCH(request: Request) {
         logoUrl: merchant.branding?.logoUrl ?? "",
         color: merchant.branding?.color ?? "#ffffff",
       };
+      if (merchant.checkoutBranding) {
+        patch.checkoutBranding = {
+          ...merchant.checkoutBranding,
+          storeName: nextStoreName,
+        };
+      }
     }
 
     const mId = merchantIdString(merchant);
