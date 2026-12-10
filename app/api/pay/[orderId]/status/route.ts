@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { log, publicError } from "@/lib/logging";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
+import { hasRecentUnclaimedPaymentWithDifferentUtr } from "@/lib/models/payments";
 import { ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { RATE_LIMITS, payStatusKeyIp } from "@/lib/rate-limit-policy";
@@ -51,11 +52,27 @@ export async function GET(
       : ORDER_EXPIRY_SECONDS;
     const secondsLeft = current.status === "pending" ? Math.max(0, rawSecondsLeft) : 0;
 
+    let amountSeenWithDifferentUtr = false;
+    if (current.status === "pending" && current.submittedUtr) {
+      try {
+        amountSeenWithDifferentUtr = await hasRecentUnclaimedPaymentWithDifferentUtr({
+          merchantId: current.merchantId,
+          amountPaise: current.amountPaise,
+          submittedUtr: current.submittedUtr,
+          createdAt: current.createdAt,
+          expiresAt: current.expiresAt,
+        });
+      } catch {
+        amountSeenWithDifferentUtr = false;
+      }
+    }
+
     return NextResponse.json(
       {
         status: current.status,
         expiresAt: current.expiresAt,
         secondsLeft,
+        amountSeenWithDifferentUtr,
       },
       { headers: NO_STORE },
     );

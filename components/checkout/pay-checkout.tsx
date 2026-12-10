@@ -30,6 +30,13 @@ import {
   isValidUtrDigits,
   normalizeDigitsOnlyUtr,
 } from "@/lib/checkout/utr-attempts";
+import {
+  CHECKING_PAYMENT_TITLE,
+  DIFFERENT_UTR_HINT_MESSAGE,
+  NOT_FOUND_YET_MESSAGE,
+  UTR_NOT_FOUND_THRESHOLD_MS,
+  getCheckoutPollIntervalMs,
+} from "@/lib/checkout/utr-check-state";
 import type { OrderStatus } from "@/lib/models/gateway-types";
 import { formatPaise } from "@/lib/money";
 import type { ComputedOrderLineItem } from "@/lib/orders/details-core";
@@ -55,6 +62,8 @@ export interface CheckoutOrderProps {
   upiLink: string;
   qrDataUrl: string;
   initialHasUtr: boolean;
+  initialUtrSubmittedAt?: string | null;
+  initialAmountSeenWithDifferentUtr?: boolean;
   returnUrl: string | null;
   isEmbed: boolean;
   validatedParentOrigin: string | null;
@@ -62,8 +71,6 @@ export interface CheckoutOrderProps {
   branding?: CheckoutBrandingView;
   previewMode?: boolean;
 }
-
-const POLL_INTERVAL_MS = 4000;
 
 function formatTimer(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -90,6 +97,8 @@ export function PayCheckout({
   upiLink,
   qrDataUrl,
   initialHasUtr,
+  initialUtrSubmittedAt = null,
+  initialAmountSeenWithDifferentUtr = false,
   returnUrl,
   isEmbed,
   validatedParentOrigin,
@@ -110,15 +119,35 @@ export function PayCheckout({
     [effectiveBranding],
   );
 
+  const initialSubmittedMs = useMemo(() => {
+    if (!initialHasUtr) return null;
+    if (initialUtrSubmittedAt) {
+      const parsedMs = new Date(initialUtrSubmittedAt).getTime();
+      if (Number.isFinite(parsedMs)) return parsedMs;
+    }
+    return Date.now();
+  }, [initialHasUtr, initialUtrSubmittedAt]);
+
   const [status, setStatus] = useState<OrderStatus>(initialStatus);
   const [secondsLeft, setSecondsLeft] = useState<number>(initialSecondsLeft);
   const [utrInput, setUtrInput] = useState("");
   const [confirmingUtr, setConfirmingUtr] = useState(false);
   const [utrSubmitted, setUtrSubmitted] = useState<boolean>(initialHasUtr);
+  const [utrSubmittedAtMs, setUtrSubmittedAtMs] = useState<number | null>(initialSubmittedMs);
+  const [notFoundYet, setNotFoundYet] = useState<boolean>(() =>
+    Boolean(
+      initialHasUtr &&
+        initialSubmittedMs !== null &&
+        Date.now() - initialSubmittedMs >= UTR_NOT_FOUND_THRESHOLD_MS,
+    ),
+  );
+  const [amountSeenWithDifferentUtr, setAmountSeenWithDifferentUtr] = useState<boolean>(
+    Boolean(initialAmountSeenWithDifferentUtr),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [utrError, setUtrError] = useState<string | null>(null);
   const [utrSuccessMessage, setUtrSuccessMessage] = useState<string | null>(
-    initialHasUtr ? "UTR received. Waiting for payment confirmation." : null,
+    initialHasUtr ? CHECKING_PAYMENT_TITLE : null,
   );
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
@@ -170,9 +199,13 @@ export function PayCheckout({
       const data = (await response.json()) as {
         status?: OrderStatus;
         secondsLeft?: number;
+        amountSeenWithDifferentUtr?: boolean;
       };
       if (typeof data.secondsLeft === "number") {
         setSecondsLeft(Math.max(0, data.secondsLeft));
+      }
+      if (typeof data.amountSeenWithDifferentUtr === "boolean") {
+        setAmountSeenWithDifferentUtr(data.amountSeenWithDifferentUtr);
       }
       if (data.status) {
         setStatus(data.status);
@@ -197,8 +230,27 @@ export function PayCheckout({
     }
   }, [previewMode, status, secondsLeft, pollStatus]);
 
+  // Switch from "Checking your payment..." to neutral "not found yet" state after 8 seconds.
   useEffect(() => {
-    if (previewMode || status !== "pending") return;
+    if (previewMode || status !== "pending" || !utrSubmitted || notFoundYet || utrSubmittedAtMs === null) {
+      return;
+    }
+    const remainingMs = Math.max(0, UTR_NOT_FOUND_THRESHOLD_MS - (Date.now() - utrSubmittedAtMs));
+    const timer = setTimeout(() => {
+      setNotFoundYet(true);
+    }, remainingMs);
+    return () => clearTimeout(timer);
+  }, [previewMode, status, utrSubmitted, notFoundYet, utrSubmittedAtMs]);
+
+  const pollIntervalMs = getCheckoutPollIntervalMs({
+    status,
+    utrSubmitted,
+    notFoundYet,
+    previewMode,
+  });
+
+  useEffect(() => {
+    if (pollIntervalMs === null) return;
 
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -206,7 +258,7 @@ export function PayCheckout({
       if (timer || document.visibilityState === "hidden") return;
       timer = setInterval(() => {
         void pollStatus();
-      }, POLL_INTERVAL_MS);
+      }, pollIntervalMs);
     };
 
     const stopPolling = () => {
@@ -231,7 +283,7 @@ export function PayCheckout({
       stopPolling();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [status, pollStatus]);
+  }, [pollIntervalMs, pollStatus]);
 
   function onPrepareUtrConfirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -285,6 +337,7 @@ export function PayCheckout({
         error?: string;
         message?: string;
         retryAfterSeconds?: number;
+        amountSeenWithDifferentUtr?: boolean;
       };
 
       if (!response.ok || !data.ok) {
@@ -309,8 +362,11 @@ export function PayCheckout({
       }
 
       setUtrSubmitted(true);
+      setNotFoundYet(false);
+      setUtrSubmittedAtMs(Date.now());
+      setAmountSeenWithDifferentUtr(Boolean(data.amountSeenWithDifferentUtr));
       setUtrSuccessMessage(
-        data.message ?? "UTR received. Waiting for payment confirmation.",
+        data.message ?? CHECKING_PAYMENT_TITLE,
       );
     } catch {
       setConfirmingUtr(false);
@@ -601,41 +657,73 @@ export function PayCheckout({
               <div
                 role="status"
                 aria-live="polite"
-                className="space-y-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5"
+                className={
+                  notFoundYet
+                    ? "space-y-3 rounded-xl border border-line-strong bg-surface p-4"
+                    : "space-y-3 rounded-xl border border-accent/40 bg-accent-soft p-3.5"
+                }
               >
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-5 w-5 animate-spin text-accent-fg motion-reduce:hidden"
-                      fill="none"
-                    >
-                      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
-                      <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-                    </svg>
-                    <span className="hidden font-mono text-[11px] text-accent-fg motion-reduce:inline">
-                      ...
-                    </span>
-                  </span>
-                  <div>
-                    <p className="text-[13px] font-medium text-fg">Waiting for confirmation</p>
-                    <p className="text-[12px] text-fg-muted">
-                      {utrSuccessMessage ?? "UTR received. Waiting for payment confirmation."}
+                {notFoundYet ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[13px] font-medium leading-relaxed text-fg">
+                      {NOT_FOUND_YET_MESSAGE}
+                    </p>
+                    <p className="text-[11.5px] text-fg-muted">
+                      Checking in background while timer runs…
                     </p>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUtrSubmitted(false);
-                    setConfirmingUtr(false);
-                    setUtrError(null);
-                    setTimeout(() => utrInputRef.current?.focus(), 0);
-                  }}
-                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface px-4 text-[13px] font-medium text-fg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  Entered wrong UTR? Enter it again
-                </button>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true">
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-5 w-5 animate-spin text-accent-fg motion-reduce:hidden"
+                        fill="none"
+                      >
+                        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+                        <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+                      </svg>
+                      <span className="hidden font-mono text-[11px] text-accent-fg motion-reduce:inline">
+                        ...
+                      </span>
+                    </span>
+                    <div>
+                      <p className="text-[13px] font-medium text-fg">{CHECKING_PAYMENT_TITLE}</p>
+                      <p className="text-[12px] text-fg-muted">
+                        {utrSuccessMessage && utrSuccessMessage !== CHECKING_PAYMENT_TITLE
+                          ? utrSuccessMessage
+                          : "Matching your UTR and exact amount."}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {amountSeenWithDifferentUtr ? (
+                  <p
+                    role="note"
+                    className="rounded-lg border border-line-strong bg-ink-raised px-3 py-2 text-[12px] leading-relaxed text-fg"
+                  >
+                    {DIFFERENT_UTR_HINT_MESSAGE}
+                  </p>
+                ) : null}
+
+                {notFoundYet || amountSeenWithDifferentUtr ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUtrSubmitted(false);
+                      setNotFoundYet(false);
+                      setUtrSubmittedAtMs(null);
+                      setAmountSeenWithDifferentUtr(false);
+                      setConfirmingUtr(false);
+                      setUtrError(null);
+                      setTimeout(() => utrInputRef.current?.focus(), 0);
+                    }}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface px-4 text-[13px] font-medium text-fg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    Enter UTR again
+                  </button>
+                ) : null}
               </div>
             ) : confirmingUtr ? (
               <div

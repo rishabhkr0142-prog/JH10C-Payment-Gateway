@@ -14,6 +14,7 @@ import { buildCheckoutFramingPolicy } from "@/lib/checkout/embed-policy";
 import { getSiteSettings } from "@/lib/data";
 import { findMerchantById } from "@/lib/models/merchants";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
+import { hasRecentUnclaimedPaymentWithDifferentUtr } from "@/lib/models/payments";
 import { paiseToUpiAmount } from "@/lib/money";
 import { ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 import { computeOrderItemsBreakdown } from "@/lib/orders/details-core";
@@ -146,6 +147,21 @@ export default async function PayPage({
   const safeReturnUrlCheck = validateSafeReturnUrl(order.returnUrl);
   const safeReturnUrl = safeReturnUrlCheck.ok ? safeReturnUrlCheck.value : null;
 
+  let initialAmountSeenWithDifferentUtr = false;
+  if (order.status === "pending" && order.submittedUtr) {
+    try {
+      initialAmountSeenWithDifferentUtr = await hasRecentUnclaimedPaymentWithDifferentUtr({
+        merchantId: order.merchantId,
+        amountPaise: order.amountPaise,
+        submittedUtr: order.submittedUtr,
+        createdAt: order.createdAt,
+        expiresAt: order.expiresAt,
+      });
+    } catch {
+      initialAmountSeenWithDifferentUtr = false;
+    }
+  }
+
   return (
     <PayCheckout
       orderId={order._id.toString()}
@@ -162,6 +178,8 @@ export default async function PayPage({
       upiLink={upiLink}
       qrDataUrl={qrDataUrl}
       initialHasUtr={Boolean(order.submittedUtr)}
+      initialUtrSubmittedAt={order.utrSubmittedAt ?? null}
+      initialAmountSeenWithDifferentUtr={initialAmountSeenWithDifferentUtr}
       branding={checkoutBranding}
       returnUrl={safeReturnUrl}
       isEmbed={isEmbed}

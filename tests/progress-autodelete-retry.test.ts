@@ -81,13 +81,13 @@ describe("ActionProgress stepper state machine & UI adoption", () => {
 });
 
 describe("Checkout retry button upgrade", () => {
-  it("upgrades Entered wrong UTR? Enter it again into a min-44px full-width bordered secondary button without changing handler", () => {
+  it("upgrades Enter UTR again into a min-44px full-width bordered secondary button without changing handler", () => {
     const src = readWorkspaceFile("components/checkout/pay-checkout.tsx");
     assert.match(
       src,
-      /className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface[\s\S]*?>[\s\n]*Entered wrong UTR\? Enter it again/,
+      /className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface[\s\S]*?>[\s\n]*Enter UTR again/,
     );
-    assert.match(src, /setUtrSubmitted\(false\);\s*setConfirmingUtr\(false\)/);
+    assert.match(src, /setUtrSubmitted\(false\);[\s\S]*?setConfirmingUtr\(false\)/);
   });
 });
 

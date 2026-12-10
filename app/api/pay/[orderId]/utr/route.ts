@@ -6,6 +6,7 @@ import {
   findOrderById,
   recordCustomerSubmittedUtr,
 } from "@/lib/models/orders";
+import { hasRecentUnclaimedPaymentWithDifferentUtr } from "@/lib/models/payments";
 import { reconcileOrder } from "@/lib/models/reconcile";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import {
@@ -159,10 +160,35 @@ export async function POST(
       log.error("pay/utr", "Reconcile after UTR submission failed", error);
     }
 
+    let amountSeenWithDifferentUtr = false;
+    if (!paid) {
+      try {
+        amountSeenWithDifferentUtr = await hasRecentUnclaimedPaymentWithDifferentUtr({
+          merchantId: current.merchantId,
+          amountPaise: current.amountPaise,
+          submittedUtr: parsed.value.utr,
+          createdAt: current.createdAt,
+          expiresAt: current.expiresAt,
+        });
+      } catch {
+        amountSeenWithDifferentUtr = false;
+      }
+    }
+
     return NextResponse.json(
       paid
-        ? { ok: true, status: "paid", message: "Payment confirmed." }
-        : { ok: true, status: "pending", message: "UTR received. Waiting for payment confirmation." },
+        ? {
+            ok: true,
+            status: "paid",
+            amountSeenWithDifferentUtr: false,
+            message: "Payment confirmed.",
+          }
+        : {
+            ok: true,
+            status: "pending",
+            amountSeenWithDifferentUtr,
+            message: "UTR received. Checking your payment...",
+          },
       { headers: NO_STORE },
     );
   } catch (error) {

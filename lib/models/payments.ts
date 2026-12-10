@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Collection, Filter, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
+import { isRecentUnclaimedDifferentUtrPayment } from "@/lib/checkout/utr-check-state";
 import { ensureInboundIndexes } from "@/lib/models/inbound-tokens";
 import type { ParsedFamAppPayment } from "@/lib/inbound/parser";
 import type { PaymentDocument, PaymentStatus } from "@/lib/models/gateway-types";
@@ -155,4 +156,47 @@ export async function listPaymentsForAdmin(options: {
     timeMismatch: Boolean(doc.timeMismatch),
     createdAt: doc.createdAt ?? "",
   }));
+}
+
+/**
+ * Returns strictly a boolean indicating whether THIS merchant has recently received
+ * an unclaimed payment of the exact same `amountPaise` with a different UTR.
+ * Never exposes any UTR or payer info and never modifies payment/order state.
+ */
+export async function hasRecentUnclaimedPaymentWithDifferentUtr(params: {
+  merchantId: string;
+  amountPaise: number;
+  submittedUtr: string;
+  createdAt: string;
+  expiresAt: string;
+}): Promise<boolean> {
+  if (!params.merchantId || !params.submittedUtr) return false;
+  const collection = await paymentsCollection();
+  const docs = await collection
+    .find(
+      {
+        merchantId: params.merchantId,
+        amountPaise: params.amountPaise,
+        status: { $in: ["unmatched", "unclaimed"] },
+        utr: { $ne: params.submittedUtr },
+        $or: [{ claimedByOrderId: null }, { claimedByOrderId: { $exists: false } }],
+      },
+      {
+        projection: {
+          merchantId: 1,
+          amountPaise: 1,
+          status: 1,
+          claimedByOrderId: 1,
+          utr: 1,
+          paymentTimeUtc: 1,
+          receivedAt: 1,
+          createdAt: 1,
+        },
+      },
+    )
+    .sort({ _id: -1 })
+    .limit(10)
+    .toArray();
+
+  return docs.some((doc) => isRecentUnclaimedDifferentUtrPayment(doc, params));
 }
