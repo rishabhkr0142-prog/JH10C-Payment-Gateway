@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useRegisterRefreshHandler } from "@/components/ui/refresh-context";
 import { inputClass, textareaClass } from "@/components/admin/form-controls";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import type { AdminMerchantView, MerchantStatus } from "@/lib/models/gateway-types";
@@ -83,7 +84,12 @@ export function MerchantsManager({
     error: string | null;
   } | null>(null);
 
-  async function fetchList(nextFilter: FilterStatus, nextSearch: string, nextPage: number) {
+  async function fetchList(
+    nextFilter: FilterStatus,
+    nextSearch: string,
+    nextPage: number,
+    throwOnError = false,
+  ) {
     setLoadingList(true);
     setError(null);
     try {
@@ -102,18 +108,34 @@ export function MerchantsManager({
       };
 
       if (!response.ok || !Array.isArray(json.items)) {
-        setError(json.error ?? "Failed to load merchants.");
+        const msg = json.error ?? "Failed to load merchants.";
+        setError(msg);
+        if (throwOnError) throw new Error(msg);
         return;
       }
 
       setData(json as AdminMerchantsQueryResult);
       setPage(json.page ?? nextPage);
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && throwOnError) {
+        throw err;
+      }
       setError("Network error while loading merchants.");
+      if (throwOnError) {
+        throw new Error("Network error while loading merchants.");
+      }
     } finally {
       setLoadingList(false);
     }
   }
+
+  useRegisterRefreshHandler(async () => {
+    await fetchList(statusFilter, appliedSearch, page, true);
+    if (drawerMerchant) {
+      void openDetailDrawer(drawerMerchant);
+    }
+    router.refresh();
+  });
 
   async function openDetailDrawer(merchant: AdminMerchantView) {
     activeDrawerIdRef.current = merchant.id;

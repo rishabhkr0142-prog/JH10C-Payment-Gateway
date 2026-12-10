@@ -5,6 +5,7 @@ import { listOrdersForAdmin } from "@/lib/models/orders";
 import { listPaymentsForAdmin } from "@/lib/models/payments";
 import { formatPaise } from "@/lib/money";
 import { AdminCard } from "@/components/admin/form-controls";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 import { Badge } from "@/components/ui/badge";
 
 export const metadata: Metadata = {
@@ -38,18 +39,11 @@ export default async function AdminPaymentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-fg-subtle">
-          Read-only ledger
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
-          Orders & unmatched payments
-        </h1>
-        <p className="text-sm text-fg-muted">
-          Recent checkout orders and unmatched FamApp payment receipts. All credentials and secret
-          identifiers are omitted.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Read-only ledger"
+        title="Orders & unmatched payments"
+        description="Recent checkout orders and unmatched FamApp payment receipts. All credentials and secret identifiers are omitted."
+      />
 
       <AdminCard
         title="Recent orders"

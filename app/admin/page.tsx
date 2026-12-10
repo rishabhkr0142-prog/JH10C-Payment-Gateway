@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 import { getAdminReviews, getSiteSettings, getSiteStats } from "@/lib/data";
 import { formatNumber } from "@/lib/utils";
 
@@ -21,14 +21,11 @@ export default async function AdminHomePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Badge tone="line">Control room</Badge>
-        <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">Overview</h1>
-        <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-fg-muted">
-          Live database metrics and configuration. Saves in settings or review moderation revalidate
-          the landing page immediately.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Control room"
+        title="Overview"
+        description="Live database metrics and configuration. Saves in settings or review moderation revalidate the landing page immediately."
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Paid orders" value={formatNumber(stats.paidOrders)} />

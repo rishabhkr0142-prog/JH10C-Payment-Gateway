@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { queryAuditEvents } from "@/lib/audit/log";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/ui/refresh-button";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import {
   activeForwardingConfirmation,
@@ -116,6 +117,7 @@ export default async function DashboardPage() {
             <Button href="/signup" variant="secondary" size="sm">
               Create merchant account
             </Button>
+            <RefreshButton />
           </div>
         </div>
 
@@ -210,6 +212,7 @@ export default async function DashboardPage() {
           <span className="inline-flex h-9 items-center rounded-lg border border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
             Stage 1
           </span>
+          <RefreshButton />
         </div>
       </div>
 

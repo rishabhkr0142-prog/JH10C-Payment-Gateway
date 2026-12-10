@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
+import { RefreshButton } from "@/components/ui/refresh-button";
 import type { SafeAuditLogView } from "@/lib/audit/log-core";
 import type { SafeOrderDetailView } from "@/lib/orders/details-core";
 import { formatPaise } from "@/lib/money";
@@ -51,15 +52,18 @@ export function OrderDetailView({
           <p className="text-[13px] text-fg-muted">{order.description}</p>
         </div>
 
-        {order.status === "pending" && pendingCheckoutUrl ? (
-          <LiquidCopy
-            value={pendingCheckoutUrl}
-            label="Copy checkout link"
-            copiedLabel="Copied"
-            size="sm"
-            variant="secondary"
-          />
-        ) : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {order.status === "pending" && pendingCheckoutUrl ? (
+            <LiquidCopy
+              value={pendingCheckoutUrl}
+              label="Copy checkout link"
+              copiedLabel="Copied"
+              size="sm"
+              variant="secondary"
+            />
+          ) : null}
+          <RefreshButton />
+        </div>
       </div>
 
       {/* Summary fields */}

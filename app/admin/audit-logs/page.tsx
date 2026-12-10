@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { queryAuditEvents } from "@/lib/audit/log";
 import { requireAdminSession } from "@/lib/auth/guard";
 import { AuditLogsViewer } from "@/components/merchant/audit-logs-viewer";
-import { Badge } from "@/components/ui/badge";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 
 export const metadata: Metadata = {
   title: "Audit logs",
@@ -16,16 +16,11 @@ export default async function AdminAuditLogsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Badge tone="line">Append-only</Badge>
-        <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-          Audit logs
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-fg-muted">
-          Read-only trail of security, forwarding, payment, and moderation events retained for 90
-          days. All sensitive credentials, codes, links, and full IPs are omitted or masked.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Append-only"
+        title="Audit logs"
+        description="Read-only trail of security, forwarding, payment, and moderation events retained for 90 days. All sensitive credentials, codes, links, and full IPs are omitted or masked."
+      />
 
       <AuditLogsViewer
         initialItems={initial.items}

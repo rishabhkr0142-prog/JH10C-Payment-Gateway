@@ -7,8 +7,8 @@ import {
   merchantIdString,
   resolveMerchantStatus,
 } from "@/lib/models/merchants";
-import { Badge } from "@/components/ui/badge";
 import { PurgeMerchantForm } from "@/components/admin/purge-merchant-form";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 
 export const metadata: Metadata = {
   title: "Permanent delete merchant",
@@ -34,16 +34,11 @@ export default async function AdminPurgeMerchantPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <Badge tone="line">Permanent removal</Badge>
-        <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-          Permanently delete merchant
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-fg-muted">
-          Removing this soft-deleted record clears its unique email and Discord ID lock so the
-          owner can apply again. Audit logs are always preserved.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Permanent removal"
+        title="Permanently delete merchant"
+        description="Removing this soft-deleted record clears its unique email and Discord ID lock so the owner can apply again. Audit logs are always preserved."
+      />
 
       <PurgeMerchantForm
         merchant={{

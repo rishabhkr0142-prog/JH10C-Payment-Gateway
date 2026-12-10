@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { AdminCard, inputClass } from "@/components/admin/form-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useRegisterRefreshHandler } from "@/components/ui/refresh-context";
 import type {
   AuditActionGroup,
   AuditOutcome,
@@ -77,7 +78,7 @@ export function AuditLogsViewer({
     return params;
   }
 
-  async function fetchLogs(cursorValue: string | null, append: boolean) {
+  async function fetchLogs(cursorValue: string | null, append: boolean, throwOnError = false) {
     if (append) setLoadingMore(true);
     else setLoading(true);
     setError(null);
@@ -94,19 +95,31 @@ export function AuditLogsViewer({
       };
 
       if (!res.ok || !Array.isArray(json.items)) {
-        setError(json.error ?? "Could not load audit logs.");
+        const msg = json.error ?? "Could not load audit logs.";
+        setError(msg);
+        if (throwOnError) throw new Error(msg);
         return;
       }
 
       setItems((prev) => (append ? [...prev, ...json.items!] : json.items!));
       setNextCursor(json.nextCursor ?? null);
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message && throwOnError) {
+        throw err;
+      }
       setError("Network error while loading audit logs.");
+      if (throwOnError) {
+        throw new Error("Network error while loading audit logs.");
+      }
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
   }
+
+  useRegisterRefreshHandler(async () => {
+    await fetchLogs(null, false, true);
+  });
 
   function onApplyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

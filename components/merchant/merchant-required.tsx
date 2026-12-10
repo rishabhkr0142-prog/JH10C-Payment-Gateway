@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/ui/refresh-button";
 
 export function DashboardPageHeader({
   eyebrow,
@@ -13,20 +14,26 @@ export function DashboardPageHeader({
   stage?: string;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 flex-1">
         <Badge tone="line">{eyebrow}</Badge>
         <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">{title}</h1>
-        <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-fg-muted">{description}</p>
+        <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-fg-muted">{description}</p>
       </div>
-      {stage ? (
-        <span className="inline-flex h-9 w-fit items-center rounded-lg border border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-          {stage}
-        </span>
-      ) : null}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-1">
+        {stage ? (
+          <span className="inline-flex h-9 w-fit items-center rounded-lg border border-line px-2.5 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+            {stage}
+          </span>
+        ) : null}
+        <RefreshButton />
+      </div>
     </div>
   );
 }
+
+/** Alias sharing the exact same header + top-right RefreshButton for `/admin/*` pages. */
+export const AdminPageHeader = DashboardPageHeader;
 
 export function MerchantAccountRequired({ feature }: { feature: string }) {
   return (

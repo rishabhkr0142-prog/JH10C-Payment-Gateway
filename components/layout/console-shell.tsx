@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Logo } from "@/components/ui/logo";
+import { RefreshProvider } from "@/components/ui/refresh-context";
 import { ProfileMenu } from "@/components/layout/profile-menu";
 import { logoutViewer, type Viewer } from "@/lib/auth/client";
 import {
@@ -194,7 +195,8 @@ export function ConsoleShell({
   );
 
   return (
-    <div className="relative min-h-dvh bg-ink">
+    <RefreshProvider>
+      <div className="relative min-h-dvh bg-ink">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
         <div className="absolute inset-0 bg-grid opacity-25" />
       </div>
@@ -284,6 +286,7 @@ export function ConsoleShell({
         </div>
       </main>
     </div>
+    </RefreshProvider>
   );
 }
 

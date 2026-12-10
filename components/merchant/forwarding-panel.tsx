@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
+import { useRegisterRefreshHandler } from "@/components/ui/refresh-context";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Button } from "@/components/ui/button";
 import type {
@@ -158,6 +159,28 @@ export function ForwardingPanel({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [canRotate]);
+
+  useRegisterRefreshHandler(async () => {
+    if (canRotate) {
+      const res = await fetch("/api/dashboard/forwarding-verification", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        throw new Error("Could not refresh verification state.");
+      }
+      const data = (await res.json().catch(() => null)) as
+        | { verifications?: ForwardingVerificationView[] }
+        | null;
+      if (Array.isArray(data?.verifications)) {
+        const next = data.verifications;
+        setVerifications((prev) =>
+          verificationsSignature(prev) === verificationsSignature(next) ? prev : next,
+        );
+      }
+    }
+    router.refresh();
+  });
 
   async function handleClearVerifications() {
     if (clearingVerifications) return;

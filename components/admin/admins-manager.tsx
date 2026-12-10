@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { AdminCard, Field, inputClass } from "@/components/admin/form-controls";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +23,10 @@ function formatDate(iso: string): string {
 
 export function AdminsManager({ initialAdmins }: { initialAdmins: AdminView[] }) {
   const [admins, setAdmins] = useState<AdminView[]>(initialAdmins);
+
+  useEffect(() => {
+    setAdmins(initialAdmins);
+  }, [initialAdmins]);
   const [userId, setUserId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);

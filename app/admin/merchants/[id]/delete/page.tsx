@@ -5,8 +5,8 @@ import { requireSuperAdminSession } from "@/lib/auth/guard";
 import { findMerchantById, merchantIdString, resolveMerchantStatus } from "@/lib/models/merchants";
 import { merchantTotals } from "@/lib/models/orders";
 import { countUnmatchedPayments } from "@/lib/models/payments";
-import { Badge } from "@/components/ui/badge";
 import { DeleteMerchantForm } from "@/components/admin/delete-merchant-form";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 
 export const metadata: Metadata = {
   title: "Delete merchant",
@@ -37,17 +37,11 @@ export default async function AdminDeleteMerchantPage({
   if (status === "deleted") {
     return (
       <div className="space-y-6">
-        <div>
-          <Badge tone="line">Deleted</Badge>
-          <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-            Merchant already deleted
-          </h1>
-          <p className="mt-1.5 text-[13.5px] text-fg-muted">
-            {merchant.email} was soft-deleted on{" "}
-            {merchant.deletedAt ? new Date(merchant.deletedAt).toLocaleString("en-IN") : "—"}.
-            The email stays reserved until you permanently delete this merchant from the Deleted tab.
-          </p>
-        </div>
+        <AdminPageHeader
+          eyebrow="Deleted"
+          title="Merchant already deleted"
+          description={`${merchant.email} was soft-deleted on ${merchant.deletedAt ? new Date(merchant.deletedAt).toLocaleString("en-IN") : "—"}. The email stays reserved until you permanently delete this merchant from the Deleted tab.`}
+        />
         <div className="flex flex-wrap gap-2">
           <Link
             href="/admin/merchants"
@@ -68,16 +62,11 @@ export default async function AdminDeleteMerchantPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <Badge tone="line">Danger zone</Badge>
-        <h1 className="mt-3 text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">
-          Delete merchant account
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-[13.5px] leading-relaxed text-fg-muted">
-          Review this store&apos;s activity carefully before soft-deleting credentials and expiring open
-          orders.
-        </p>
-      </div>
+      <AdminPageHeader
+        eyebrow="Danger zone"
+        title="Delete merchant account"
+        description="Review this store's activity carefully before soft-deleting credentials and expiring open orders."
+      />
 
       <DeleteMerchantForm
         merchant={{

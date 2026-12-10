@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SettingsForm, type SettingsDraft } from "@/components/admin/settings-form";
+import { AdminPageHeader } from "@/components/merchant/merchant-required";
 import { getSiteSettings } from "@/lib/data";
 import { defaultSettings } from "@/lib/defaults";
 
@@ -26,20 +27,23 @@ export default async function AdminSettingsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold tracking-[-0.03em] sm:text-2xl">Site settings</h1>
-        <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-fg-muted">
-          {settings
-            ? "Editing the live document in siteSettings. Every save revalidates the landing page."
-            : "No settings document found — this form is pre-filled with honest defaults and will create one on first save."}
-        </p>
+      <div className="space-y-2">
+        <AdminPageHeader
+          eyebrow="Configuration"
+          title="Site settings"
+          description={
+            settings
+              ? "Editing the live document in siteSettings. Every save revalidates the landing page."
+              : "No settings document found — this form is pre-filled with honest defaults and will create one on first save."
+          }
+        />
         {!settings ? (
-          <p className="mt-2 text-[12px] text-fg-subtle">
+          <p className="text-[12px] text-fg-subtle">
             Tip: save this form or run <code className="font-mono text-fg-muted">npm run seed</code> to initialize{" "}
             <code className="font-mono text-fg-muted">siteSettings</code>.
           </p>
         ) : (
-          <p className="mt-2 text-[12px] text-fg-subtle">
+          <p className="text-[12px] text-fg-subtle">
             Last saved{" "}
             <span className="font-mono">
               {settings.updatedAt ? new Date(settings.updatedAt).toLocaleString("en-IN") : "never"}
