@@ -49,6 +49,34 @@ export function isOrderDeletable(order: {
   return order.status === "expired" && (order.deletedAt === null || order.deletedAt === undefined);
 }
 
+/**
+ * Shared visibility predicate for merchant & admin order lists, stats, and search:
+ * an order is visible only after a customer has submitted a UTR or it is paid.
+ * Orders with no submitted UTR stay stored in MongoDB for checkout, status polling,
+ * direct order detail lookup, and matching, without cluttering merchant lists.
+ */
+export const VISIBLE_ORDER_FILTER = {
+  $or: [
+    { status: "paid" as const },
+    { utrSubmissionsCount: { $gt: 0 } },
+    { submittedUtr: { $type: "string" as const, $ne: "" } },
+    { utr: { $type: "string" as const, $ne: "" } },
+  ],
+};
+
+export function isOrderVisibleInList(order: {
+  status: OrderStatus | string;
+  utrSubmissionsCount?: number | null;
+  submittedUtr?: string | null;
+  utr?: string | null;
+}): boolean {
+  if (order.status === "paid") return true;
+  if ((order.utrSubmissionsCount ?? 0) > 0) return true;
+  if (typeof order.submittedUtr === "string" && order.submittedUtr.trim().length > 0) return true;
+  if (typeof order.utr === "string" && order.utr.trim().length > 0) return true;
+  return false;
+}
+
 export interface OrderItemsBreakdown {
   items: ComputedOrderLineItem[];
   itemsSubtotalPaise: number;

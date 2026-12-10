@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
 import { BRAND } from "@/lib/brand";
+import { ORDER_EXPIRY_MINUTES } from "@/lib/orders/constants";
 import {
   forwardingAddress,
   isTotpEnabled,
@@ -258,15 +259,17 @@ export default async function DashboardSetupPage() {
             2. Open the returned <code className="font-mono text-fg">checkoutUrl</code> in a browser and pay the exact Rs 1.00 amount using a UPI app.
           </li>
           <li>
-            3. Enter your 12-digit UTR on the checkout page (maximum 3 submissions allowed per order; orders expire after 15 minutes).
+            3. Enter your 12-digit UTR on the checkout page (you can re-enter it as many times as
+            needed before the {ORDER_EXPIRY_MINUTES}-minute timer ends; expired orders cannot accept
+            new UTRs).
           </li>
           <li>
-            4. Once Gmail forwards the FamPay credit receipt and UTR + exact amount match, the order status changes to{" "}
-            <code className="font-mono text-fg">paid</code> on the{" "}
+            4. Your order appears on the{" "}
             <Link href="/dashboard/orders" className="text-accent-fg underline underline-offset-4">
               Orders page
-            </Link>
-            .
+            </Link>{" "}
+            after the customer submits a UTR, and its status changes to{" "}
+            <code className="font-mono text-fg">paid</code> once Gmail forwards the matching FamPay credit receipt.
           </li>
         </ol>
       </section>
@@ -306,7 +309,11 @@ export default async function DashboardSetupPage() {
               <li>• Auth header: <code className="font-mono text-fg">Authorization: Bearer &lt;API_KEY&gt;</code></li>
               <li>• Amount unit: integer paise only (<code className="font-mono text-fg">Rs 1 = 100</code>, <code className="font-mono text-fg">Rs 300 = 30000</code>; range <code className="font-mono text-fg">100..10000000</code>)</li>
               <li>• Matching rule: UTR + exact amount + time window (different amounts stay unmatched)</li>
-              <li>• Statuses: <code className="font-mono text-fg">pending</code>, <code className="font-mono text-fg">paid</code>, <code className="font-mono text-fg">expired</code> (15-min TTL, max 3 UTR tries)</li>
+              <li>
+                • Statuses: <code className="font-mono text-fg">pending</code>,{" "}
+                <code className="font-mono text-fg">paid</code>,{" "}
+                <code className="font-mono text-fg">expired</code> ({ORDER_EXPIRY_MINUTES}-min TTL; unlimited UTR updates while pending; start a new order if expired)
+              </li>
             </ul>
           </div>
 

@@ -14,6 +14,7 @@ import { getSiteSettings } from "@/lib/data";
 import { findMerchantById } from "@/lib/models/merchants";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
 import { paiseToUpiAmount } from "@/lib/money";
+import { ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 import { computeOrderItemsBreakdown } from "@/lib/orders/details-core";
 import { validateSafeReturnUrl } from "@/lib/validation-gateway";
 
@@ -134,9 +135,15 @@ export default async function PayPage({
         })
       : "";
 
+  const expiresMs = new Date(order.expiresAt).getTime();
   const initialSecondsLeft =
     order.status === "pending"
-      ? Math.max(0, Math.floor((new Date(order.expiresAt).getTime() - Date.now()) / 1000))
+      ? Math.max(
+          0,
+          Number.isFinite(expiresMs)
+            ? Math.floor((expiresMs - Date.now()) / 1000)
+            : ORDER_EXPIRY_SECONDS,
+        )
       : 0;
 
   const safeReturnUrlCheck = validateSafeReturnUrl(order.returnUrl);
@@ -158,7 +165,6 @@ export default async function PayPage({
       upiLink={upiLink}
       qrDataUrl={qrDataUrl}
       initialHasUtr={Boolean(order.submittedUtr)}
-      initialUtrAttemptsUsed={order.utrSubmissionsCount ?? 0}
       returnUrl={safeReturnUrl}
       isEmbed={isEmbed}
       validatedParentOrigin={framing.validatedParentOrigin}

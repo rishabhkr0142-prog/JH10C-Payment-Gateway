@@ -12,9 +12,7 @@ import {
   type CheckoutMessageType,
 } from "@/lib/checkout/display";
 import {
-  MAX_UTR_ATTEMPTS,
-  computeAttemptsLeft,
-  formatUtrLimitWarning,
+  formatUtrWarning,
   isValidUtrDigits,
   normalizeDigitsOnlyUtr,
 } from "@/lib/checkout/utr-attempts";
@@ -43,7 +41,6 @@ export interface CheckoutOrderProps {
   upiLink: string;
   qrDataUrl: string;
   initialHasUtr: boolean;
-  initialUtrAttemptsUsed?: number;
   returnUrl: string | null;
   isEmbed: boolean;
   validatedParentOrigin: string | null;
@@ -77,7 +74,6 @@ export function PayCheckout({
   upiLink,
   qrDataUrl,
   initialHasUtr,
-  initialUtrAttemptsUsed = 0,
   returnUrl,
   isEmbed,
   validatedParentOrigin,
@@ -87,7 +83,6 @@ export function PayCheckout({
   const [secondsLeft, setSecondsLeft] = useState<number>(initialSecondsLeft);
   const [utrInput, setUtrInput] = useState("");
   const [confirmingUtr, setConfirmingUtr] = useState(false);
-  const [attemptsUsed, setAttemptsUsed] = useState<number>(initialUtrAttemptsUsed);
   const [utrSubmitted, setUtrSubmitted] = useState<boolean>(initialHasUtr);
   const [submitting, setSubmitting] = useState(false);
   const [utrError, setUtrError] = useState<string | null>(null);
@@ -96,7 +91,6 @@ export function PayCheckout({
   );
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
-  const attemptsLeft = computeAttemptsLeft(attemptsUsed);
   const sentTerminalRef = useRef<OrderStatus | null>(null);
   const utrInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -210,10 +204,6 @@ export function PayCheckout({
     event.preventDefault();
     setUtrError(null);
 
-    if (attemptsLeft <= 0) {
-      return;
-    }
-
     const cleaned = normalizeDigitsOnlyUtr(utrInput);
     if (!isValidUtrDigits(cleaned)) {
       setUtrError("Enter a valid 12-digit UTR number.");
@@ -233,7 +223,7 @@ export function PayCheckout({
   }
 
   async function submitConfirmedUtr() {
-    if (submitting || attemptsLeft <= 0) return;
+    if (submitting) return;
 
     const cleaned = normalizeDigitsOnlyUtr(utrInput);
     if (!isValidUtrDigits(cleaned)) {
@@ -256,20 +246,22 @@ export function PayCheckout({
         status?: OrderStatus;
         error?: string;
         message?: string;
+        retryAfterSeconds?: number;
       };
 
       if (!response.ok || !data.ok) {
-        if (response.status === 429 && data.error && /maximum/i.test(data.error)) {
-          setAttemptsUsed(MAX_UTR_ATTEMPTS);
-          setConfirmingUtr(false);
-        } else {
-          setConfirmingUtr(false);
+        setConfirmingUtr(false);
+        if (response.status === 429) {
+          setUtrError(data.error ?? "Please wait a few seconds and try again.");
+          return;
+        }
+        if (response.status === 409) {
+          void pollStatus();
         }
         setUtrError(data.error ?? "Could not submit UTR.");
         return;
       }
 
-      setAttemptsUsed((prev) => Math.min(MAX_UTR_ATTEMPTS, prev + 1));
       setConfirmingUtr(false);
       setUtrInput("");
 
@@ -476,9 +468,9 @@ export function PayCheckout({
               </svg>
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-danger">Order expired, do not pay</h2>
+              <h2 className="text-lg font-semibold text-danger">Order expired. Please start a new payment.</h2>
               <p className="mt-1 text-[13px] text-fg-muted">
-                This checkout window for {externalOrderId} has closed. Request a fresh payment from the store.
+                This checkout window for {externalOrderId} has closed.
               </p>
             </div>
             {!isEmbed && returnUrl ? (
@@ -555,21 +547,7 @@ export function PayCheckout({
               <li>3) Paste it below, check it, and confirm submit</li>
             </ol>
 
-            {attemptsLeft <= 0 ? (
-              <div
-                role="alert"
-                className="space-y-1.5 rounded-xl border border-danger/40 bg-surface p-4 text-center"
-              >
-                <p className="text-[13px] font-semibold text-danger">
-                  No attempts left for this order. Contact the store support.
-                </p>
-                {utrSubmitted ? (
-                  <p className="text-[12px] text-fg-muted">
-                    {utrSuccessMessage ?? "Checking your latest submitted UTR…"}
-                  </p>
-                ) : null}
-              </div>
-            ) : utrSubmitted ? (
+            {utrSubmitted ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -606,7 +584,7 @@ export function PayCheckout({
                   }}
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line-strong bg-surface px-4 text-[13px] font-medium text-fg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  Entered wrong UTR? Try again ({attemptsLeft} of {MAX_UTR_ATTEMPTS} left)
+                  Entered wrong UTR? Enter it again
                 </button>
               </div>
             ) : confirmingUtr ? (
@@ -616,7 +594,7 @@ export function PayCheckout({
                 className="space-y-3 rounded-xl border border-line-strong bg-surface p-4"
               >
                 <p className="text-[12.5px] font-medium text-fg">
-                  Check this UTR. Wrong UTR uses one attempt.
+                  Check this UTR before submitting.
                 </p>
                 <div className="rounded-lg border border-line bg-ink px-3 py-2.5 text-center font-mono text-xl font-semibold tracking-[0.14em] text-fg">
                   {utrInput}
@@ -641,9 +619,6 @@ export function PayCheckout({
                     {submitting ? "Submitting…" : "Confirm and submit"}
                   </Button>
                 </div>
-                <p className="text-center font-mono text-[11px] text-fg-muted">
-                  Attempts left: {attemptsLeft} of {MAX_UTR_ATTEMPTS}
-                </p>
               </div>
             ) : (
               <form onSubmit={onPrepareUtrConfirm} className="space-y-3" noValidate>
@@ -651,7 +626,7 @@ export function PayCheckout({
                   role="note"
                   className="rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-[12px] leading-relaxed text-fg"
                 >
-                  {formatUtrLimitWarning()}
+                  {formatUtrWarning()}
                 </p>
 
                 <Field
@@ -677,10 +652,6 @@ export function PayCheckout({
                     className={inputClass}
                   />
                 </Field>
-
-                <p className="font-mono text-[11.5px] text-fg-muted">
-                  Attempts left: {attemptsLeft} of {MAX_UTR_ATTEMPTS}
-                </p>
 
                 {utrError ? (
                   <p

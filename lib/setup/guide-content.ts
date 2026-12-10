@@ -1,4 +1,5 @@
 import { BRAND } from "../brand.ts";
+import { ORDER_EXPIRY_MINUTES, ORDER_EXPIRY_SECONDS } from "../orders/constants.ts";
 
 /**
  * Pure merchant setup guide helpers: base URL resolution, onboarding progress
@@ -428,9 +429,10 @@ REAL ${BRAND.name} API & POPUP CONTRACT (use ONLY these verified endpoints and f
 - Trigger Verification Re-check (optional helper): POST ${cleanBase}/api/orders/{orderId}/verify
   Returns { "orderId", "status", "paidAt" } (rate limited).
 - Hosted Checkout Page returned by create order: ${cleanBase}/pay/{orderId}
-  - Orders expire automatically after 15 minutes ("expired").
+  - Orders expire automatically after ${ORDER_EXPIRY_MINUTES} minutes (${ORDER_EXPIRY_SECONDS} seconds) ("expired"). Once expired, the buyer must start a new checkout order.
   - Customers must pay the exact amount shown on checkout. Payment matching requires UTR + exact amount + valid payment time window — any different amount will not match the order.
-  - Customers can submit their 12-digit UTR at most 3 times per order (4th returns 429).
+  - Customers can submit or re-enter their 12-digit UTR on checkout as many times as needed while the order is pending and not expired (light 3-second anti-abuse cooldown between updates; resubmitting the exact same UTR stays idempotent).
+  - Dashboard visibility note: orders appear in the merchant dashboard Orders list after the customer submits a UTR (or once paid); server verification via GET ${cleanBase}/api/orders/{orderId} always works for any created orderId.
   - Signed outbound webhooks (Stage 4b) are COMING SOON and not live yet — always confirm payment from your server using GET ${cleanBase}/api/orders/{orderId}.
 
 TASKS TO IMPLEMENT IN MY PROJECT:
@@ -459,7 +461,7 @@ TASKS TO IMPLEMENT IN MY PROJECT:
 7. Server verification stays the source of truth (CRITICAL):
    - Treat the client onSuccess({ orderId }) callback strictly as a UI hint — NEVER mark an order paid in browser JavaScript.
    - Both inside our onSuccess handler (by calling our own backend verify/status route) AND on our returnUrl page (${"$"}{SITE_URL}/payment/status?ref=<externalOrderId>), our server MUST call GET ${cleanBase}/api/orders/{orderId} directly, verify BOTH status === "paid" AND amountPaise === expectedAmountPaise stored in our database, and fulfill/unlock the purchase once per order only when both match.
-   - Show clear states for "pending" (with a button to re-check status), "paid", and "expired" (after 15 minutes, prompt to start a new checkout), and handle network errors, 409 conflicts, 429 rate limits, and the 3-UTR limit gracefully.
+   - Show clear states for "pending" (with a button to re-check status), "paid", and "expired" (after ${ORDER_EXPIRY_MINUTES} minutes, prompt the buyer to start a new payment/order), and handle network errors, 409 conflicts, 429 cooldowns, and rate limits gracefully.
 8. Never place any API key, webhook secret, or real credentials anywhere in code, logs, or git.
 9. Give me a clear summary of changed files and step-by-step test instructions for BOTH:
    - Test A (Rs 1 live test): amountPaise: 100 to verify the full end-to-end payment and reconciliation flow.

@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
  * GET /api/cron/cleanup-expired-orders
  *
  * Daily Vercel Cron endpoint protected by `Authorization: Bearer <CRON_SECRET>`.
- * Soft-deletes eligible expired orders (older than afterMinutes, zero submitted UTRs)
- * only for approved merchants with `autoDeleteExpired.enabled === true`.
+ * Soft-deletes eligible expired orders with zero submitted UTRs: after
+ * `autoDeleteExpired.afterMinutes` (30 min) when enabled, or after 24 hours by default.
  */
 export async function GET(request: Request) {
   const authorized = verifyCronSecretHeader(

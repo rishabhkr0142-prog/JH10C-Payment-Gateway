@@ -7,7 +7,7 @@ import {
   recordCustomerSubmittedUtr,
 } from "@/lib/models/orders";
 import { reconcileOrder } from "@/lib/models/reconcile";
-import { clientIp, rateLimitAll } from "@/lib/rate-limit";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import {
   RATE_LIMITS,
   payUtrKeyIp,
@@ -19,10 +19,9 @@ import { validateUtrInput } from "@/lib/validation-gateway";
  * POST /api/pay/[orderId]/utr
  *
  * Customer-facing UTR submission on hosted checkout. Validates 12-digit numeric
- * format, enforces <= 3 submissions per pending order + strict rate limiting,
- * and records `submittedUtr` + `utrSubmittedAt`. Stage 4: if the DKIM-verified payment
- * is already stored, the order is settled right away; otherwise it settles when the
- * credit email arrives (see `reconcileInboundPayment`).
+ * format, allows unlimited retries while `status === "pending"` with light anti-abuse
+ * protection (3-second cooldown + max 40 submissions per order; duplicate identical
+ * UTR stays idempotent), and reconciles immediately when matching payment exists.
  */
 
 export const runtime = "nodejs";
@@ -37,15 +36,20 @@ export async function POST(
   const { orderId } = await params;
   const ip = clientIp(request);
 
-  const rl = await rateLimitAll([
-    { key: payUtrKeyOrder(orderId), ...RATE_LIMITS.payUtr.perOrder },
-    { key: payUtrKeyIp(ip), ...RATE_LIMITS.payUtr.perIp },
-  ]);
+  const ipRl = await rateLimit(
+    payUtrKeyIp(ip),
+    RATE_LIMITS.payUtr.perIp.limit,
+    RATE_LIMITS.payUtr.perIp.windowSeconds,
+  );
 
-  if (!rl.allowed) {
+  if (!ipRl.allowed) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((ipRl.resetAt - Date.now()) / 1000));
     return NextResponse.json(
-      { error: "Too many UTR submissions. Please wait and try again later." },
-      { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSeconds) } },
+      {
+        error: "Please wait a few seconds and try again.",
+        retryAfterSeconds,
+      },
+      { status: 429, headers: { ...NO_STORE, "Retry-After": String(retryAfterSeconds) } },
     );
   }
 
@@ -68,37 +72,84 @@ export async function POST(
     }
 
     const current = await expireOrderIfDue(existing);
-    if (current.status !== "pending") {
+    if (current.status === "paid") {
       return NextResponse.json(
-        { error: "Order is no longer open for payment." },
+        { error: "This order is already paid." },
         { status: 409, headers: NO_STORE },
       );
+    }
+    if (current.status !== "pending") {
+      return NextResponse.json(
+        { error: "Order expired. Please start a new payment." },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+
+    // Enforce hourly anti-abuse cap only for non-idempotent UTR updates.
+    if (current.submittedUtr !== parsed.value.utr) {
+      const orderRl = await rateLimit(
+        payUtrKeyOrder(orderId),
+        RATE_LIMITS.payUtr.perOrder.limit,
+        RATE_LIMITS.payUtr.perOrder.windowSeconds,
+      );
+      if (!orderRl.allowed) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((orderRl.resetAt - Date.now()) / 1000));
+        return NextResponse.json(
+          {
+            error: "Too many UTR updates for this order. Please wait for payment confirmation.",
+            retryAfterSeconds,
+          },
+          { status: 429, headers: { ...NO_STORE, "Retry-After": String(retryAfterSeconds) } },
+        );
+      }
     }
 
     const saved = await recordCustomerSubmittedUtr(orderId, parsed.value.utr);
     if (!saved.ok) {
-      if (saved.code === "MAX_SUBMISSIONS") {
+      if (saved.code === "COOLDOWN") {
+        const retryAfterSeconds = saved.retryAfterSeconds ?? RATE_LIMITS.payUtr.cooldownSeconds;
         return NextResponse.json(
-          { error: "Maximum UTR submissions reached for this order." },
-          { status: 429, headers: NO_STORE },
+          {
+            error: "Please wait a few seconds and try again.",
+            retryAfterSeconds,
+          },
+          { status: 429, headers: { ...NO_STORE, "Retry-After": String(retryAfterSeconds) } },
+        );
+      }
+      if (saved.code === "MAX_SUBMISSIONS") {
+        const retryAfterSeconds = saved.retryAfterSeconds ?? 60;
+        return NextResponse.json(
+          {
+            error: "Too many UTR updates for this order. Please wait for payment confirmation.",
+            retryAfterSeconds,
+          },
+          { status: 429, headers: { ...NO_STORE, "Retry-After": String(retryAfterSeconds) } },
+        );
+      }
+      if (saved.code === "PAID") {
+        return NextResponse.json(
+          { error: "This order is already paid." },
+          { status: 409, headers: NO_STORE },
         );
       }
       return NextResponse.json(
-        { error: "Order is no longer open for payment." },
+        { error: "Order expired. Please start a new payment." },
         { status: 409, headers: NO_STORE },
       );
     }
 
-    await writeAudit({
-      actor: "customer",
-      action: "order.utr_submitted",
-      merchantId: current.merchantId,
-      details: {
-        orderId,
-        utrLast4: parsed.value.utr.slice(-4),
-      },
-      ip,
-    });
+    if (!saved.idempotent) {
+      await writeAudit({
+        actor: "customer",
+        action: "order.utr_submitted",
+        merchantId: current.merchantId,
+        details: {
+          orderId,
+          utrLast4: parsed.value.utr.slice(-4),
+        },
+        ip,
+      });
+    }
 
     let paid = false;
     try {

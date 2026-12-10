@@ -10,6 +10,7 @@ import {
   insertOrderWithSnapshot,
   maybeRunThrottledAutoDeleteForMerchant,
 } from "@/lib/models/orders";
+import { ORDER_EXPIRY_MS } from "@/lib/orders/constants";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
   RATE_LIMITS,
@@ -22,7 +23,7 @@ import { validateCreateOrder } from "@/lib/validation-gateway";
 /**
  * POST /api/orders
  *
- * Creates a UPI checkout order (15-minute expiry) or returns the existing
+ * Creates a UPI checkout order (5-minute expiry) or returns the existing
  * idempotent order (`200`) when `externalOrderId` matches with identical amount.
  * Requires Bearer API key belonging to an `"approved"` merchant.
  */
@@ -30,7 +31,6 @@ import { validateCreateOrder } from "@/lib/validation-gateway";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ORDER_TTL_MS = 15 * 60 * 1000;
 const NO_STORE = { "Cache-Control": "no-store" };
 
 function formatOrderCreatedPayload(order: {
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
 
     const nowDate = new Date();
     const createdAt = nowDate.toISOString();
-    const expiresAt = new Date(nowDate.getTime() + ORDER_TTL_MS).toISOString();
+    const expiresAt = new Date(nowDate.getTime() + ORDER_EXPIRY_MS).toISOString();
     const merchantNameSnapshot = sanitizeCheckoutStoreName(
       [merchant.branding?.name, merchant.businessName, merchant.discordUsername],
       "Verified Store",

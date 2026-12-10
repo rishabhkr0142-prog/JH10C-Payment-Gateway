@@ -44,7 +44,7 @@ export default async function DashboardOrdersPage() {
   }
 
   const merchantId = merchantIdString(merchant);
-  // Throttled lazy auto-delete (at most once every 10 minutes) if merchant enabled it.
+  // Throttled lazy cleanup (at most once every 10 minutes per merchant).
   await maybeRunThrottledAutoDeleteForMerchant({
     merchant,
     source: "orders_page",
@@ -95,8 +95,7 @@ export default async function DashboardOrdersPage() {
         <div className="card space-y-4 p-5 sm:p-6">
           <h2 className="text-base font-semibold text-fg">No orders yet</h2>
           <p className="text-[13.5px] leading-relaxed text-fg-muted">
-            Create your first checkout order via <code className="font-mono text-fg">POST /api/orders</code>{" "}
-            using your Bearer API key.
+            Orders appear here after the customer submits a UTR.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button href="/docs" variant="primary" size="sm" className="w-full sm:w-auto">

@@ -3,7 +3,6 @@ import "server-only";
 import type { Collection, Filter, WithId } from "mongodb";
 import { logEvent } from "@/lib/audit/log";
 import { COLLECTIONS, getDb } from "@/lib/db";
-import { MAX_UTR_ATTEMPTS } from "@/lib/checkout/utr-attempts";
 import type { MerchantDocument, OrderDocument, OrderStatus } from "@/lib/models/gateway-types";
 import {
   AUTO_DELETE_BATCH_LIMIT,
@@ -11,7 +10,12 @@ import {
   buildAutoDeleteEligibilityFilter,
   normalizeAutoDeleteConfig,
 } from "@/lib/orders/cleanup-core";
-import { isOrderDeletable } from "@/lib/orders/details-core";
+import {
+  HIDDEN_NO_UTR_CLEANUP_AFTER_MINUTES,
+  MAX_UTR_SUBMISSIONS_PER_ORDER,
+  UTR_COOLDOWN_MS,
+} from "@/lib/orders/constants";
+import { VISIBLE_ORDER_FILTER, isOrderDeletable } from "@/lib/orders/details-core";
 import { rateLimit } from "@/lib/rate-limit";
 
 const NOT_DELETED_FILTER: Filter<OrderDocument> = {
@@ -88,6 +92,7 @@ export async function listOrdersForMerchant(
   const andClauses: Filter<OrderDocument>[] = [
     { merchantId: options.merchantId },
     NOT_DELETED_FILTER,
+    VISIBLE_ORDER_FILTER,
   ];
   if (options.status) andClauses.push({ status: options.status });
 
@@ -116,20 +121,28 @@ export async function merchantTotals(merchantId: string): Promise<MerchantTotals
   const [paid, pending, expired, todayPaid] = await Promise.all([
     collection
       .aggregate<{ count: number; total: number }>([
-        { $match: { merchantId, status: "paid", ...NOT_DELETED_FILTER } },
+        { $match: { $and: [{ merchantId, status: "paid" }, NOT_DELETED_FILTER] } },
         { $group: { _id: null, count: { $sum: 1 }, total: { $sum: "$amountPaise" } } },
       ])
       .toArray(),
-    collection.countDocuments({ merchantId, status: "pending", ...NOT_DELETED_FILTER }),
-    collection.countDocuments({ merchantId, status: "expired", ...NOT_DELETED_FILTER }),
+    collection.countDocuments({
+      $and: [{ merchantId, status: "pending" }, NOT_DELETED_FILTER, VISIBLE_ORDER_FILTER],
+    }),
+    collection.countDocuments({
+      $and: [{ merchantId, status: "expired" }, NOT_DELETED_FILTER, VISIBLE_ORDER_FILTER],
+    }),
     collection
       .aggregate<{ total: number }>([
         {
           $match: {
-            merchantId,
-            status: "paid",
-            paidAt: { $gte: startOfToday.toISOString() },
-            ...NOT_DELETED_FILTER,
+            $and: [
+              {
+                merchantId,
+                status: "paid",
+                paidAt: { $gte: startOfToday.toISOString() },
+              },
+              NOT_DELETED_FILTER,
+            ],
           },
         },
         { $group: { _id: null, total: { $sum: "$amountPaise" } } },
@@ -173,12 +186,18 @@ export async function expirePendingOrdersForMerchant(merchantId: string): Promis
 }
 
 export type SubmitUtrResult =
-  | { ok: true; order: WithId<OrderDocument> }
-  | { ok: false; code: "NOT_PENDING" | "MAX_SUBMISSIONS" };
+  | { ok: true; order: WithId<OrderDocument>; idempotent?: boolean }
+  | {
+      ok: false;
+      code: "NOT_PENDING" | "PAID" | "COOLDOWN" | "MAX_SUBMISSIONS";
+      retryAfterSeconds?: number;
+    };
 
 /**
- * Atomically records a customer-submitted 12-digit UTR while enforcing
- * status === "pending" and at most 3 submissions per order.
+ * Atomically records a customer-submitted 12-digit UTR while `status === "pending"`.
+ * - Submitting the same UTR twice is idempotent and does not consume a submission.
+ * - Enforces a minimum 3-second cooldown between distinct UTR updates and a safety
+ *   cap of 40 submissions per order while pending within the 5-minute window.
  */
 export async function recordCustomerSubmittedUtr(
   orderId: string,
@@ -187,22 +206,47 @@ export async function recordCustomerSubmittedUtr(
   const { ObjectId } = await import("mongodb");
   if (!ObjectId.isValid(orderId)) return { ok: false, code: "NOT_PENDING" };
 
+  const existing = await findOrderById(orderId);
+  if (!existing) return { ok: false, code: "NOT_PENDING" };
+
+  const current = await expireOrderIfDue(existing);
+  if (current.status === "paid") return { ok: false, code: "PAID" };
+  if (current.status !== "pending") return { ok: false, code: "NOT_PENDING" };
+
+  // Idempotent when customer re-submits the exact same UTR on a pending order.
+  if (current.submittedUtr === utr) {
+    return { ok: true, order: current, idempotent: true };
+  }
+
   const collection = await ordersCollection();
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const cooldownCutoffIso = new Date(nowMs - UTR_COOLDOWN_MS).toISOString();
 
   const updated = await collection.findOneAndUpdate(
     {
       _id: new ObjectId(orderId),
       status: "pending",
-      $or: [
-        { utrSubmissionsCount: { $exists: false } },
-        { utrSubmissionsCount: { $lt: MAX_UTR_ATTEMPTS } },
+      $and: [
+        {
+          $or: [
+            { utrSubmissionsCount: { $exists: false } },
+            { utrSubmissionsCount: { $lt: MAX_UTR_SUBMISSIONS_PER_ORDER } },
+          ],
+        },
+        {
+          $or: [
+            { utrSubmittedAt: null },
+            { utrSubmittedAt: { $exists: false } },
+            { utrSubmittedAt: { $lte: cooldownCutoffIso } },
+          ],
+        },
       ],
     },
     {
       $set: {
         submittedUtr: utr,
-        utrSubmittedAt: now,
+        utrSubmittedAt: nowIso,
       },
       $inc: { utrSubmissionsCount: 1 },
     },
@@ -210,14 +254,41 @@ export async function recordCustomerSubmittedUtr(
   );
 
   if (updated) {
-    return { ok: true, order: updated };
+    return { ok: true, order: updated, idempotent: false };
   }
 
   const latest = await findOrderById(orderId);
-  if (latest && latest.status === "pending" && (latest.utrSubmissionsCount ?? 0) >= MAX_UTR_ATTEMPTS) {
-    return { ok: false, code: "MAX_SUBMISSIONS" };
+  if (!latest) return { ok: false, code: "NOT_PENDING" };
+
+  const freshLatest = await expireOrderIfDue(latest);
+  if (freshLatest.status === "paid") return { ok: false, code: "PAID" };
+  if (freshLatest.status !== "pending") return { ok: false, code: "NOT_PENDING" };
+  if (freshLatest.submittedUtr === utr) {
+    return { ok: true, order: freshLatest, idempotent: true };
   }
-  return { ok: false, code: "NOT_PENDING" };
+
+  if ((freshLatest.utrSubmissionsCount ?? 0) >= MAX_UTR_SUBMISSIONS_PER_ORDER) {
+    const expiryRetry = Math.max(
+      1,
+      Math.ceil((new Date(freshLatest.expiresAt).getTime() - Date.now()) / 1000),
+    );
+    return {
+      ok: false,
+      code: "MAX_SUBMISSIONS",
+      retryAfterSeconds: expiryRetry,
+    };
+  }
+
+  const submittedMs = freshLatest.utrSubmittedAt
+    ? new Date(freshLatest.utrSubmittedAt).getTime()
+    : Date.now();
+  const elapsedMs = Math.max(0, Date.now() - submittedMs);
+  const retryAfterSeconds = Math.max(1, Math.ceil((UTR_COOLDOWN_MS - elapsedMs) / 1000));
+  return {
+    ok: false,
+    code: "COOLDOWN",
+    retryAfterSeconds,
+  };
 }
 
 export interface AdminOrderView {
@@ -243,7 +314,7 @@ export async function listOrdersForAdmin(options: {
 } = {}): Promise<AdminOrderView[]> {
   const collection = await ordersCollection();
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
-  const andClauses: Filter<OrderDocument>[] = [];
+  const andClauses: Filter<OrderDocument>[] = [VISIBLE_ORDER_FILTER];
   if (!options.includeDeleted) {
     andClauses.push(NOT_DELETED_FILTER);
   }
@@ -251,7 +322,7 @@ export async function listOrdersForAdmin(options: {
     andClauses.push({ status: options.status as OrderStatus });
   }
   const filter: Filter<OrderDocument> =
-    andClauses.length === 0 ? {} : andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+    andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
 
   const docs = await collection.find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
   return docs.map((doc) => {
@@ -409,17 +480,34 @@ export async function runAutoDeleteExpiredOrdersForMerchant(options: {
   nowMs?: number;
 }): Promise<AutoDeleteRunResult> {
   const config = normalizeAutoDeleteConfig(options.merchant.autoDeleteExpired);
-  if (!config.enabled) {
-    return { ran: false, deletedCount: 0 };
-  }
+  // If merchant opted into 30-min auto-delete, use that; otherwise still clean
+  // hidden no-UTR expired orders older than 24 hours in the background.
+  const effectiveAfterMinutes = config.enabled
+    ? config.afterMinutes
+    : HIDDEN_NO_UTR_CLEANUP_AFTER_MINUTES;
 
   const merchantId = options.merchant._id.toHexString();
   const nowMs = options.nowMs ?? Date.now();
-  const eligibility = buildAutoDeleteEligibilityFilter(merchantId, config.afterMinutes, nowMs);
+  const eligibility = buildAutoDeleteEligibilityFilter(merchantId, effectiveAfterMinutes, nowMs);
+  const strictNoUtrFilter: Filter<OrderDocument> = {
+    $and: [
+      eligibility as Filter<OrderDocument>,
+      {
+        $or: [
+          { submittedUtr: null },
+          { submittedUtr: { $exists: false } },
+          { submittedUtr: "" },
+        ],
+      },
+      {
+        $or: [{ utr: null }, { utr: { $exists: false } }, { utr: "" }],
+      },
+    ],
+  };
   const collection = await ordersCollection();
 
   const candidates = await collection
-    .find(eligibility as Filter<OrderDocument>, { projection: { _id: 1 } })
+    .find(strictNoUtrFilter, { projection: { _id: 1 } })
     .sort({ expiresAt: 1 })
     .limit(AUTO_DELETE_BATCH_LIMIT)
     .toArray();
@@ -432,7 +520,7 @@ export async function runAutoDeleteExpiredOrdersForMerchant(options: {
   const res = await collection.updateMany(
     {
       _id: { $in: candidateObjectIds },
-      ...eligibility,
+      ...strictNoUtrFilter,
     } as Filter<OrderDocument>,
     {
       $set: {
@@ -455,7 +543,7 @@ export async function runAutoDeleteExpiredOrdersForMerchant(options: {
       outcome: "success",
       meta: {
         deletedCount,
-        afterMinutes: config.afterMinutes,
+        afterMinutes: effectiveAfterMinutes,
         source: options.source,
       },
     });
@@ -466,18 +554,14 @@ export async function runAutoDeleteExpiredOrdersForMerchant(options: {
 
 /**
  * Throttled lazy cleanup wrapper (at most once per 10 minutes per merchant).
- * Skips throttle slot usage completely when `autoDeleteExpired.enabled` is false.
+ * Runs either the 30-min merchant setting (when enabled) or the baseline 24-hour
+ * hidden no-UTR expired order cleanup cleanly in the background.
  */
 export async function maybeRunThrottledAutoDeleteForMerchant(options: {
   merchant: Pick<WithId<MerchantDocument>, "_id" | "autoDeleteExpired">;
   source: "orders_page" | "create_order";
   nowMs?: number;
 }): Promise<AutoDeleteRunResult> {
-  const config = normalizeAutoDeleteConfig(options.merchant.autoDeleteExpired);
-  if (!config.enabled) {
-    return { ran: false, deletedCount: 0 };
-  }
-
   const merchantId = options.merchant._id.toHexString();
   const rl = await rateLimit(
     `autodelete:merchant:${merchantId}`,
@@ -491,7 +575,7 @@ export async function maybeRunThrottledAutoDeleteForMerchant(options: {
   return runAutoDeleteExpiredOrdersForMerchant(options);
 }
 
-/** Daily Vercel Cron batch runner across all approved merchants with auto-delete enabled. */
+/** Daily Vercel Cron batch runner across all approved merchants (30m if enabled, else 24h for hidden no-UTR orders). */
 export async function runAutoDeleteCronBatch(options?: {
   nowMs?: number;
 }): Promise<{ merchantsChecked: number; totalDeleted: number }> {
@@ -499,7 +583,7 @@ export async function runAutoDeleteCronBatch(options?: {
   const merchants = await db
     .collection<MerchantDocument>(COLLECTIONS.merchants)
     .find(
-      { status: "approved", "autoDeleteExpired.enabled": true },
+      { status: "approved" },
       { projection: { _id: 1, autoDeleteExpired: 1 } },
     )
     .limit(250)

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { log, publicError } from "@/lib/logging";
 import { expireOrderIfDue, findOrderById } from "@/lib/models/orders";
+import { ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { RATE_LIMITS, payStatusKeyIp } from "@/lib/rate-limit-policy";
 
@@ -44,10 +45,11 @@ export async function GET(
     }
 
     const current = await expireOrderIfDue(order);
-    const secondsLeft =
-      current.status === "pending"
-        ? Math.max(0, Math.floor((new Date(current.expiresAt).getTime() - Date.now()) / 1000))
-        : 0;
+    const expiresMs = new Date(current.expiresAt).getTime();
+    const rawSecondsLeft = Number.isFinite(expiresMs)
+      ? Math.floor((expiresMs - Date.now()) / 1000)
+      : ORDER_EXPIRY_SECONDS;
+    const secondsLeft = current.status === "pending" ? Math.max(0, rawSecondsLeft) : 0;
 
     return NextResponse.json(
       {

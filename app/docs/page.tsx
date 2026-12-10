@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
+import { ORDER_EXPIRY_MINUTES, ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 
 export const metadata: Metadata = {
   title: "API Docs",
@@ -75,10 +76,11 @@ export default function DocsPage() {
             <Badge tone="solid">Approved merchants</Badge>
           </div>
           <p className="text-[13px] leading-relaxed text-fg-muted">
-            Creates a 15-minute pending checkout order with a frozen snapshot of your active UPI
-            ID. Re-sending the same <code className="font-mono text-fg">externalOrderId</code> with
-            the same amount returns <code className="font-mono text-fg">200</code> idempotently;
-            changing the amount returns <code className="font-mono text-fg">409</code>.
+            Creates a {ORDER_EXPIRY_MINUTES}-minute ({ORDER_EXPIRY_SECONDS}s) pending checkout
+            order with a frozen snapshot of your active UPI ID. Re-sending the same{" "}
+            <code className="font-mono text-fg">externalOrderId</code> with the same amount returns{" "}
+            <code className="font-mono text-fg">200</code> idempotently; changing the amount returns{" "}
+            <code className="font-mono text-fg">409</code>. Once expired, start a new order.
           </p>
           <ul className="space-y-1 text-[12.5px] text-fg-muted">
             <li>• <code className="font-mono text-fg">amountPaise</code>: integer <code className="font-mono">100</code> to <code className="font-mono">10000000</code> (required)</li>
@@ -105,9 +107,10 @@ export default function DocsPage() {
           </div>
           <p className="text-[13px] leading-relaxed text-fg-muted">
             Fetches an order belonging to your merchant account (returns <code className="font-mono">404</code> for
-            missing or other merchants&apos; orders). Automatically expires overdue pending orders.
-            Includes <code className="font-mono text-fg">utr</code> only when status is{" "}
-            <code className="font-mono text-fg">paid</code>.
+            missing or other merchants&apos; orders). Automatically expires overdue pending orders
+            after {ORDER_EXPIRY_MINUTES} minutes. Includes <code className="font-mono text-fg">utr</code> only
+            when status is <code className="font-mono text-fg">paid</code>. Customers can re-enter
+            their 12-digit UTR on checkout as many times as needed before expiry.
           </p>
           <pre className="ds-input overflow-x-auto border border-line bg-ink-soft p-3.5 font-mono text-[11.5px] leading-relaxed text-fg">
             {GET_ORDER_CURL}

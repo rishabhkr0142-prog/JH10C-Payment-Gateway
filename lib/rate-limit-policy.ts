@@ -30,10 +30,11 @@ export const RATE_LIMITS = {
   payStatus: {
     perIp: { limit: 60, windowSeconds: 60 },
   },
-  /** Stage 2 public customer UTR submission per IP and per order. */
+  /** Stage 2 public customer UTR submission anti-abuse limits per order and per IP. */
   payUtr: {
-    perOrder: { limit: 10, windowSeconds: 60 * 60 },
-    perIp: { limit: 20, windowSeconds: 60 * 60 },
+    perOrder: { limit: 40, windowSeconds: 60 * 60 },
+    perIp: { limit: 120, windowSeconds: 60 * 60 },
+    cooldownSeconds: 3,
   },
   /** Discord OAuth2 callback protection per IP. */
   oauthCallback: {
