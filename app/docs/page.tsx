@@ -154,8 +154,8 @@ export default function DocsPage() {
           independent tool and is not an official FamPay product.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
-          <Button href="/signup" variant="primary" size="sm">
-            Request merchant account
+          <Button href="/login" variant="primary" size="sm">
+            Get started
           </Button>
           <Button href="/" variant="secondary" size="sm">
             Back to home

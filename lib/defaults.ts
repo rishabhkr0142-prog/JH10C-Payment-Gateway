@@ -15,7 +15,7 @@ export function defaultSettings(): Omit<SiteSettings, "updatedAt"> {
     siteName: BRAND.name,
     heroTitle: BRAND.tagline.charAt(0).toUpperCase() + BRAND.tagline.slice(1) + ".",
     heroSubtitle:
-      "Create a merchant account to get your forwarding inbox, API key, and webhook secret. Explore test mode today while automated FamPay email parsing is in active testing.",
+      "Sign in with Discord or Google to get your forwarding inbox, API key, and webhook secret. Explore test mode today while automated FamPay email parsing is in active testing.",
     announcementBar: {
       enabled: false,
       text: "",

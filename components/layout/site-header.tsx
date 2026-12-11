@@ -159,11 +159,8 @@ export function SiteHeader({
               />
             ) : (
               <div className="hidden items-center gap-2 md:flex">
-                <Button href="/login" variant="ghost" size="sm">
+                <Button href="/login" variant="primary" size="sm">
                   Login
-                </Button>
-                <Button href="/signup" variant="primary" size="sm">
-                  Create account
                 </Button>
               </div>
             )}
@@ -200,7 +197,7 @@ export function SiteHeader({
           </div>
         </nav>
 
-        {/* Mobile panel: navigation links + Login/Create account when signed out. */}
+        {/* Mobile panel: navigation links + Login button when signed out. */}
         <div
           id="mobile-menu"
           hidden={!open}
@@ -224,20 +221,13 @@ export function SiteHeader({
           </ul>
 
           {!viewer ? (
-            <div className="mx-auto grid max-w-6xl grid-cols-2 gap-2 px-5 pb-5 pt-2">
+            <div className="mx-auto max-w-6xl px-5 pb-5 pt-2">
               <Link
                 href="/login"
                 onClick={() => setOpen(false)}
-                className="ds-btn inline-flex h-11 items-center justify-center border border-line-strong text-sm font-medium text-fg transition-colors hover:bg-surface-hover"
+                className="ds-btn inline-flex h-11 w-full items-center justify-center bg-accent text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
               >
                 Login
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setOpen(false)}
-                className="ds-btn inline-flex h-11 items-center justify-center bg-accent text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover"
-              >
-                Create account
               </Link>
             </div>
           ) : null}

@@ -47,8 +47,8 @@ export function MerchantAccountRequired({ feature }: { feature: string }) {
         session yet. Create or sign in to a merchant account to manage {feature}.
       </p>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button href="/signup" variant="primary" size="sm" className="w-full sm:w-auto">
-          Create merchant account
+        <Button href="/dashboard" variant="primary" size="sm" className="w-full sm:w-auto">
+          Request merchant access
         </Button>
         <Button href="/merchant-login" variant="secondary" size="sm" className="w-full sm:w-auto">
           Merchant sign in

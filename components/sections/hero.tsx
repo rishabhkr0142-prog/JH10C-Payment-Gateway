@@ -50,8 +50,8 @@ export function Hero({
 
             <Reveal delay={240}>
               <div className="ds-hero-actions mt-9 flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center">
-                <Button href="/signup" size="lg" variant="glow" className="w-full sm:w-auto">
-                  Create merchant account
+                <Button href="/login" size="lg" variant="glow" className="w-full sm:w-auto">
+                  Get started
                   <ArrowRightIcon className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5" />
                 </Button>
                 <Button href="/docs" size="lg" variant="secondary" className="w-full sm:w-auto">

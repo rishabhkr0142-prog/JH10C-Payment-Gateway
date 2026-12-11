@@ -1,45 +1,72 @@
+"use client";
+
+import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Monochrome-compatible "Continue with Google" trigger.
- * - Uses `public/auth/google.svg` ONLY when `showOfficialIcon` is true (verified on disk).
- * - Otherwise shows a neutral generic user-circle outline icon + text, never drawing Google's logo.
- * - Minimum 44px touch target, readable across all 5 theme presets.
+ * Official-compliant "Continue with Google" button:
+ * - 52px high, rounded-xl, full width, neutral white surface for crisp readability across all themes.
+ * - Loads `public/auth/google.svg` with `next/image` (`alt=""`, `aria-hidden`) ONLY when
+ *   `showOfficialIcon` is verified true on the server. When the asset is absent, renders text only.
+ * - Shows a subtle loading state on click so users get immediate feedback while redirecting.
  */
 export function GoogleSignInButton({
   href = "/api/auth/google/start?returnTo=%2Fdashboard",
   label = "Continue with Google",
   showOfficialIcon = false,
+  size = "default",
   className,
 }: {
   href?: string;
   label?: string;
   showOfficialIcon?: boolean;
+  size?: "default" | "lg";
   className?: string;
 }) {
+  const [navigating, setNavigating] = useState(false);
+
+  useEffect(() => {
+    const reset = () => setNavigating(false);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
   return (
     <a
       href={href}
+      aria-busy={navigating || undefined}
+      onClick={(event) => {
+        if (navigating) {
+          event.preventDefault();
+          return;
+        }
+        setNavigating(true);
+      }}
       className={cn(
-        "inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-line-strong bg-surface px-4 py-2.5 text-[13.5px] font-medium text-fg",
-        "transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        "group relative inline-flex w-full items-center justify-center gap-3 rounded-xl border border-[#dadce0] bg-white px-5 font-semibold text-[#1f1f1f]",
+        "shadow-[0_1px_2px_rgba(0,0,0,0.12)] transition-all duration-200",
+        "hover:bg-[#f4f6f8] active:scale-[0.99]",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        size === "lg" ? "min-h-[52px] text-[14.5px]" : "min-h-11 text-[13.5px]",
+        navigating && "pointer-events-none opacity-80",
         className,
       )}
     >
-      {showOfficialIcon ? (
-        <img
+      {navigating ? (
+        <ButtonSpinner className="h-[18px] w-[18px] text-[#3c4043]" />
+      ) : showOfficialIcon ? (
+        <Image
           src="/auth/google.svg"
           alt=""
+          aria-hidden="true"
           width={18}
           height={18}
-          aria-hidden="true"
           className="h-[18px] w-[18px] shrink-0"
         />
-      ) : (
-        <GenericAccountIcon className="h-4 w-4 shrink-0 text-fg-muted" />
-      )}
-      <span>{label}</span>
+      ) : null}
+      <span>{navigating ? "Redirecting to Google…" : label}</span>
     </a>
   );
 }
@@ -77,6 +104,10 @@ const GOOGLE_STATUS_MESSAGES: Record<string, { tone: "info" | "error"; text: str
     tone: "info",
     text: "Google account connected to your merchant profile.",
   },
+  unavailable: {
+    tone: "error",
+    text: "Google sign-in is not configured yet. Please use Discord or contact the administrator.",
+  },
   error: {
     tone: "error",
     text: "We could not complete Google sign-in right now. Please try again.",
@@ -91,7 +122,7 @@ export function GoogleAuthNotice({ status }: { status?: string | null }) {
     <div
       role={entry.tone === "error" ? "alert" : "status"}
       className={cn(
-        "ds-input border px-3 py-2 text-[12px] leading-relaxed",
+        "ds-input border px-3.5 py-2.5 text-[12.5px] leading-relaxed",
         entry.tone === "error"
           ? "border-line-strong bg-surface-hover text-fg"
           : "border-accent/40 bg-accent-soft text-fg",
@@ -102,21 +133,28 @@ export function GoogleAuthNotice({ status }: { status?: string | null }) {
   );
 }
 
-function GenericAccountIcon({ className }: { className?: string }) {
+export function ButtonSpinner({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
-      className={className}
+      className={cn("animate-spin motion-reduce:animate-none", className)}
     >
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="9.5" r="2.75" />
-      <path d="M6.8 18.2a6.2 6.2 0 0 1 10.4 0" />
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeOpacity="0.25"
+        strokeWidth="2.5"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

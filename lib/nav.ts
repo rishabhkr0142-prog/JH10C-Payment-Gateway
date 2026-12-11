@@ -21,8 +21,8 @@ export const NAV_LINKS: readonly NavLink[] = [
 
 export const ACCOUNT_LINKS: readonly NavLink[] = [
   { label: "Merchant dashboard", href: "/dashboard" },
+  { label: "Get started", href: "/login" },
   { label: "Merchant sign in", href: "/merchant-login" },
-  { label: "Create merchant account", href: "/signup" },
   { label: "Admin", href: "/admin" },
 ] as const;
 

@@ -7,9 +7,9 @@ import { Section, SectionHeading } from "@/components/ui/section";
  */
 const STEPS = [
   {
-    title: "Create merchant account",
+    title: "Sign in & request access",
     description:
-      "Sign up to receive your merchant API key, webhook signing secret, and unique receipt forwarding address.",
+      "Sign in with Discord or Google to submit your merchant request for your API key, webhook signing secret, and forwarding address.",
     detail: "Live now · starts in test mode",
   },
   {

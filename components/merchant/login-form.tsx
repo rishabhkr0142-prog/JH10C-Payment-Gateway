@@ -94,10 +94,10 @@ export function LoginForm() {
       <p className="text-center text-[11.5px] text-fg-subtle">
         No account?{" "}
         <Link
-          href="/signup"
+          href="/login"
           className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
         >
-          Create one
+          Get started
         </Link>
       </p>
     </form>

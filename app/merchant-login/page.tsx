@@ -46,10 +46,10 @@ export default async function MerchantLoginPage({
         <p className="text-[12px] text-fg-subtle">
           New here?{" "}
           <Link
-            href="/signup"
+            href="/login"
             className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
           >
-            Create a merchant account
+            Get started
           </Link>
         </p>
       }

@@ -38,6 +38,7 @@ import { WebhookPanel } from "@/components/merchant/webhook-panel";
 import { ForwardingPanel } from "@/components/merchant/forwarding-panel";
 import { ReviewPanel } from "@/components/merchant/review-panel";
 import { StatTile } from "@/components/merchant/stat-tile";
+import { SignupForm } from "@/components/merchant/signup-form";
 
 /**
  * Dashboard overview.
@@ -114,11 +115,23 @@ export default async function DashboardPage() {
             <Button href="/docs" variant="secondary" size="sm">
               Read API docs
             </Button>
-            <Button href="/signup" variant="secondary" size="sm">
-              Create merchant account
-            </Button>
             <RefreshButton />
           </div>
+        </div>
+
+        <div className="card space-y-4 p-5 sm:p-6">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-fg-subtle">
+              Merchant request
+            </p>
+            <h2 className="mt-1.5 text-base font-semibold text-fg">
+              Apply for merchant access
+            </h2>
+            <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+              Submit your store details and FamPay UPI ID. An administrator will review your request before issuing API keys.
+            </p>
+          </div>
+          <SignupForm discordUsername={discordSession.username} />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">

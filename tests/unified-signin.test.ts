@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { buildGoogleAuthorizeUrl } from "../lib/auth/google.ts";
+
+function readRepoFile(relPath: string): string {
+  return readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+}
+
+describe("Unified /login, header cleanup, and /signup permanent redirect", () => {
+  it("removes 'Create account' from header while keeping 'Login'", () => {
+    const headerSrc = readRepoFile("components/layout/site-header.tsx");
+    assert.equal(/Create account/i.test(headerSrc), false);
+    assert.equal(headerSrc.includes('href="/login"'), true);
+    assert.equal(headerSrc.includes("Login"), true);
+    assert.equal(headerSrc.includes('href="/signup"'), false);
+  });
+
+  it("removes public 'Create merchant account' links in favor of /login", () => {
+    const navSrc = readRepoFile("lib/nav.ts");
+    const heroSrc = readRepoFile("components/sections/hero.tsx");
+    const docsSrc = readRepoFile("app/docs/page.tsx");
+    const howItWorksSrc = readRepoFile("components/sections/how-it-works.tsx");
+    const merchantLoginSrc = readRepoFile("app/merchant-login/page.tsx");
+    const loginFormSrc = readRepoFile("components/merchant/login-form.tsx");
+
+    for (const src of [navSrc, heroSrc, docsSrc, merchantLoginSrc, loginFormSrc]) {
+      assert.equal(src.includes('"/signup"'), false);
+      assert.equal(/Create (?:a )?(?:merchant )?account/i.test(src), false);
+    }
+    assert.equal(/Create merchant account/i.test(howItWorksSrc), false);
+    assert.equal(heroSrc.includes('href="/login"'), true);
+    assert.equal(docsSrc.includes('href="/login"'), true);
+  });
+
+  it("permanently redirects /signup to /login and keeps Discord merchant request flow on /dashboard", () => {
+    const signupPageSrc = readRepoFile("app/signup/page.tsx");
+    const dashboardPageSrc = readRepoFile("app/dashboard/page.tsx");
+
+    assert.equal(signupPageSrc.includes('permanentRedirect("/login")'), true);
+    assert.equal(dashboardPageSrc.includes("SignupForm"), true);
+    assert.equal(dashboardPageSrc.includes('href="/signup"'), false);
+  });
+
+  it("/login presents merchant-focused glass UI with Discord and Google buttons and error handling", () => {
+    const loginSrc = readRepoFile("app/login/page.tsx");
+    const providerButtonsSrc = readRepoFile("components/auth/provider-buttons.tsx");
+
+    assert.equal(loginSrc.includes("MERCHANT ACCESS"), true);
+    assert.equal(loginSrc.includes("Sign in to {BRAND.name}"), true);
+    assert.equal(
+      loginSrc.includes("Accept UPI payments on your website. New here? Signing in creates your merchant request."),
+      true,
+    );
+    assert.equal(loginSrc.includes("delivery in DMs"), false);
+    assert.equal(loginSrc.includes("Discord Authentication"), false);
+    assert.equal(loginSrc.includes("ProviderButtons"), true);
+    assert.equal(loginSrc.includes("GoogleSignInButton"), true);
+    assert.equal(loginSrc.includes("min-h-[52px]") || providerButtonsSrc.includes("min-h-[52px]"), true);
+    assert.equal(loginSrc.includes("Already approved with email &amp; password?"), true);
+    assert.equal(loginSrc.includes("access_denied"), true);
+    assert.equal(loginSrc.includes("google_unavailable"), true);
+    assert.equal(loginSrc.includes("prefers-reduced-motion") || loginSrc.includes("motion-reduce:animate-none"), true);
+    // Uses theme tokens cleanly rather than hardcoding noir-mono bg-black lock
+    assert.equal(loginSrc.includes('data-design-scope="noir-mono"'), false);
+  });
+});
+
+describe("Google button branding asset fallback and honest OAuth scope trust lines", () => {
+  it("uses public/auth/google.svg via next/image when present and renders text-only when absent", () => {
+    const googleBtnSrc = readRepoFile("components/auth/google-signin-button.tsx");
+    const assetHelperSrc = readRepoFile("lib/auth/google-assets.ts");
+
+    assert.equal(googleBtnSrc.includes('import Image from "next/image"'), true);
+    assert.equal(googleBtnSrc.includes('src="/auth/google.svg"'), true);
+    assert.equal(googleBtnSrc.includes('aria-hidden="true"'), true);
+    assert.equal(googleBtnSrc.includes("min-h-[52px]"), true);
+    // When showOfficialIcon is false, renders text only (no custom fallback SVG account icon)
+    assert.equal(googleBtnSrc.includes("GenericAccountIcon"), false);
+    assert.equal(
+      googleBtnSrc.includes(") : showOfficialIcon ? ("),
+      true,
+    );
+    assert.equal(
+      googleBtnSrc.includes(") : null}"),
+      true,
+    );
+
+    const diskAssetExists = existsSync(path.resolve(process.cwd(), "public", "auth", "google.svg"));
+    assert.equal(assetHelperSrc.includes('"public", "auth", "google.svg"'), true);
+    // Verify current disk check returns boolean without throwing
+    assert.equal(typeof diskAssetExists, "boolean");
+  });
+
+  it("trust lines match the exact scopes requested by Discord and Google routes", () => {
+    const discordRouteSrc = readRepoFile("app/api/auth/discord/route.ts");
+    const loginSrc = readRepoFile("app/login/page.tsx");
+    const googleCoreSrc = readRepoFile("lib/auth/google.ts");
+
+    // Discord requests `identify` only -> public profile
+    assert.equal(discordRouteSrc.includes('"scope", "identify"'), true);
+    assert.equal(loginSrc.includes("Discord: we read only your public profile."), true);
+
+    // Google requests `openid email profile` and requires verified email -> name and verified email
+    const authUrl = new URL(
+      buildGoogleAuthorizeUrl({
+        clientId: "cid",
+        redirectUri: "https://jh10cpay.online/api/auth/google/callback",
+        state: "s",
+        nonce: "n",
+        codeChallenge: "c",
+      }),
+    );
+    assert.equal(authUrl.searchParams.get("scope"), "openid email profile");
+    assert.equal(googleCoreSrc.includes("payload.email_verified !== true"), true);
+    assert.equal(loginSrc.includes("Google: we read only your name and verified email."), true);
+    assert.equal(loginSrc.includes("Requests need administrator approval before API keys are issued."), true);
+  });
+});

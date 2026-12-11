@@ -2,65 +2,107 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Logo } from "@/components/ui/logo";
-import { Badge } from "@/components/ui/badge";
+import {
+  AuthTermsNotice,
+  GoogleSignInButton,
+} from "@/components/auth/google-signin-button";
 import { ProviderButtons } from "@/components/auth/provider-buttons";
+import { Badge } from "@/components/ui/badge";
+import { Logo } from "@/components/ui/logo";
 import { getAuthSession } from "@/lib/auth/guard";
+import { isGoogleOAuthConfigured } from "@/lib/auth/google";
+import { hasOfficialGoogleSvg } from "@/lib/auth/google-assets";
+import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import { sanitizeRelativeRedirect } from "@/lib/auth/token";
+import { BRAND } from "@/lib/brand";
+import { findMerchantById, isSessionVersionValid } from "@/lib/models/merchants";
 
 /**
- * /login — Discord-only authentication page.
+ * /login — Unified merchant & owner sign-in page (Discord OAuth2 + Google OIDC).
  *
- * No email/password login exists. Owners are routed to `/admin` and standard
- * buyers are routed to `/dashboard` (or the safe relative `next` URL).
+ * Theme-token driven so every active preset preserves readable contrast and
+ * glass depth without locking the page to a single color palette.
  */
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Login with Discord to buy and get your delivery in DMs.",
+  description: `Sign in to ${BRAND.name} with Discord or Google to access your merchant gateway.`,
   robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
 
 const ERROR_MESSAGES: Record<string, { title: string; detail: string }> = {
+  access_denied: {
+    title: "Sign-in was cancelled.",
+    detail: "You declined or closed the authorization prompt. Try again whenever you are ready.",
+  },
   cancelled: {
-    title: "Login was cancelled.",
-    detail: "You declined or closed the Discord authorization screen. Click below whenever you are ready to try again.",
+    title: "Sign-in was cancelled.",
+    detail: "You closed or cancelled authorization. Click a sign-in button below to try again.",
   },
   state_mismatch: {
-    title: "Login session expired or didn't match.",
-    detail: "Please start the Discord login flow again from this page. Avoid opening old login links or multiple tabs.",
+    title: "Sign-in session expired or did not match.",
+    detail: "Please start again from this page and avoid opening stale sign-in links or extra tabs.",
   },
   discord_down: {
     title: "Discord could not be reached right now.",
-    detail: "Discord's servers did not complete the sign-in request. Wait a few seconds and click Continue with Discord again.",
+    detail: "Discord did not complete the request. Wait a few seconds and try again.",
   },
   discord_unavailable: {
-    title: "Discord login is not configured yet.",
-    detail: "Ask the site owner to set DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and DISCORD_REDIRECT_URI.",
+    title: "Discord sign-in is not configured yet.",
+    detail: "Contact the site administrator or try another sign-in option below.",
+  },
+  google_unavailable: {
+    title: "Google sign-in is not configured yet.",
+    detail: "Ask the administrator to set Google OAuth credentials, or continue with Discord.",
+  },
+  google_unverified: {
+    title: "Google email is not verified.",
+    detail: "Verify your email address on Google before signing in.",
+  },
+  google_error: {
+    title: "Google sign-in could not be completed.",
+    detail: "Please wait a moment and try signing in again.",
   },
   rate_limited: {
     title: "Too many sign-in attempts.",
-    detail: "Please wait a few minutes before trying to log in with Discord again.",
+    detail: "Please wait a few minutes before trying again.",
   },
   forbidden: {
-    title: "This Discord account does not have owner access.",
-    detail: "You are signed in as a buyer. Head to your dashboard, or switch to an owner Discord account.",
+    title: "This account does not have admin access.",
+    detail: "You are signed in as a standard member. Open your dashboard or switch accounts.",
   },
 };
+
+function resolveLoginError(params: { error?: string; google?: string }) {
+  if (params.error) {
+    return ERROR_MESSAGES[params.error] ?? ERROR_MESSAGES.discord_down;
+  }
+  if (params.google) {
+    if (params.google === "cancelled") return ERROR_MESSAGES.access_denied;
+    if (params.google === "unverified") return ERROR_MESSAGES.google_unverified;
+    if (params.google === "unavailable") return ERROR_MESSAGES.google_unavailable;
+    return ERROR_MESSAGES.google_error;
+  }
+  return null;
+}
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; google?: string }>;
 }) {
-  const params = await searchParams;
-  const session = await getAuthSession();
+  const [params, discordSession, merchantSession] = await Promise.all([
+    searchParams,
+    getAuthSession(),
+    getMerchantSession(),
+  ]);
+
   const safeNext = sanitizeRelativeRedirect(params.next);
 
-  if (session) {
-    if (session.role === "admin") {
+  if (discordSession) {
+    if (discordSession.role === "admin") {
       redirect(safeNext ?? "/admin");
     }
     if (params.error !== "forbidden") {
@@ -68,67 +110,96 @@ export default async function LoginPage({
     }
   }
 
-  const errorInfo = params.error ? ERROR_MESSAGES[params.error] ?? ERROR_MESSAGES.discord_down : null;
+  if (merchantSession && params.error !== "forbidden") {
+    const merchant = await findMerchantById(merchantSession.merchantId);
+    if (merchant && isSessionVersionValid(merchant, merchantSession.sv)) {
+      redirect(safeNext && !safeNext.startsWith("/admin") ? safeNext : "/dashboard");
+    }
+  }
+
+  const googleConfigured = isGoogleOAuthConfigured();
+  const showOfficialGoogleIcon = googleConfigured ? hasOfficialGoogleSvg() : false;
+  const errorInfo = resolveLoginError(params);
 
   return (
-    <div
-      data-design-scope="noir-mono"
-      className="relative min-h-[calc(100dvh-4rem)] overflow-hidden bg-black text-white"
-    >
+    <div className="relative flex min-h-[calc(100dvh-4rem)] items-center justify-center overflow-hidden bg-ink px-4 py-10 text-fg sm:px-6 sm:py-16">
+      {/* Subtle atmospheric glow respecting theme accent tokens */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-0 bg-grid mask-fade opacity-50" />
-        <div className="absolute left-1/2 top-0 h-[420px] w-[720px] max-w-[130vw] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.09),transparent_70%)]" />
+        <div className="bg-grid mask-fade absolute inset-0 opacity-45" />
+        <div className="bg-spotlight absolute inset-0 opacity-90" />
       </div>
 
-      <div className="mx-auto flex w-full max-w-md flex-col px-5 py-14 sm:py-20">
-        <div className="flex flex-col items-center text-center">
-          <Logo size="lg" priority />
-          <Badge tone="line" className="mt-5 border-white/20 bg-white/[0.04] text-neutral-300">
-            Discord Authentication
-          </Badge>
-          <h1 className="mt-4 text-balance text-[1.8rem] font-semibold leading-tight tracking-[-0.035em] text-white sm:text-3xl">
-            Sign in with Discord
-          </h1>
-          <p className="mt-2.5 max-w-sm text-[14px] leading-relaxed text-neutral-400">
-            Login with Discord to buy and get your delivery in DMs.
-          </p>
-        </div>
+      <div className="w-full max-w-[420px] animate-[fade-up_0.45s_var(--ease-out-expo)_both] motion-reduce:animate-none">
+        <div className="rounded-2xl border border-line-strong bg-ink-raised/85 p-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_24px_64px_-24px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:p-8">
+          <div className="flex flex-col items-center text-center">
+            <Logo size="lg" priority asLink={false} />
+            <Badge tone="line" className="mt-5">
+              MERCHANT ACCESS
+            </Badge>
+            <h1 className="mt-4 text-balance text-[1.6rem] font-semibold leading-tight tracking-[-0.03em] text-fg sm:text-[1.8rem]">
+              Sign in to {BRAND.name}
+            </h1>
+            <p className="mt-2.5 text-pretty text-[13.5px] leading-relaxed text-fg-muted">
+              Accept UPI payments on your website. New here? Signing in creates your merchant request.
+            </p>
+          </div>
 
-        <div className="mt-8 rounded-2xl border border-white/15 bg-neutral-950/90 p-6 shadow-[0_20px_60px_-24px_rgba(255,255,255,0.12)] sm:p-7">
-          {errorInfo ? (
-            <div
-              role="alert"
-              className="mb-5 rounded-xl border border-white/25 bg-white/[0.06] px-4 py-3 text-left"
-            >
-              <p className="text-[13px] font-semibold text-white">{errorInfo.title}</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-neutral-300">{errorInfo.detail}</p>
-            </div>
-          ) : null}
+          <div className="mt-7 space-y-3">
+            {errorInfo ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-line-strong bg-surface-hover px-4 py-3 text-left"
+              >
+                <p className="text-[13px] font-semibold text-fg">{errorInfo.title}</p>
+                <p className="mt-1 text-[12px] leading-relaxed text-fg-muted">{errorInfo.detail}</p>
+              </div>
+            ) : null}
 
-          <Suspense fallback={<ButtonSkeleton />}>
-            <ProviderButtons />
-          </Suspense>
+            <Suspense fallback={<ButtonSkeleton />}>
+              <ProviderButtons size="lg" />
+            </Suspense>
 
-          {session && params.error === "forbidden" ? (
+            {googleConfigured ? (
+              <GoogleSignInButton
+                href="/api/auth/google/start?returnTo=%2Fdashboard"
+                showOfficialIcon={showOfficialGoogleIcon}
+                size="lg"
+              />
+            ) : null}
+          </div>
+
+          {discordSession && params.error === "forbidden" ? (
             <div className="mt-4 text-center">
               <Link
                 href="/dashboard"
-                className="text-[12.5px] font-medium text-neutral-300 underline-offset-4 hover:text-white hover:underline"
+                className="text-[12.5px] font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
               >
-                Go to your buyer dashboard →
+                Go to your dashboard →
               </Link>
             </div>
           ) : null}
 
-          <p className="mt-5 text-center text-[11.5px] leading-relaxed text-neutral-500">
-            We only request your public Discord profile (<span className="font-mono text-neutral-300">identify</span>)
-            — never your email or password.
+          <div className="mt-6 space-y-2 border-t border-line pt-5 text-center text-[11.5px] leading-relaxed text-fg-subtle">
+            <p>Discord: we read only your public profile.</p>
+            {googleConfigured ? <p>Google: we read only your name and verified email.</p> : null}
+            <p>Requests need administrator approval before API keys are issued.</p>
+            <AuthTermsNotice className="pt-1" />
+          </div>
+
+          <p className="mt-5 text-center text-[12px] text-fg-subtle">
+            Already approved with email &amp; password?{" "}
+            <Link
+              href="/merchant-login"
+              className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
+            >
+              Sign in
+            </Link>
           </p>
         </div>
 
-        <p className="mt-6 text-center text-[11.5px] leading-relaxed text-neutral-500">
-          <Link href="/" className="underline-offset-4 transition-colors hover:text-white hover:underline">
-            ← Back to store
+        <p className="mt-6 text-center text-[12px] text-fg-subtle">
+          <Link href="/" className="underline-offset-4 transition-colors hover:text-fg hover:underline">
+            ← Back to {BRAND.name}
           </Link>
         </p>
       </div>
@@ -137,5 +208,5 @@ export default async function LoginPage({
 }
 
 function ButtonSkeleton() {
-  return <div className="skeleton h-12 w-full rounded-xl" aria-hidden="true" />;
+  return <div className="skeleton h-[52px] w-full rounded-xl" aria-hidden="true" />;
 }

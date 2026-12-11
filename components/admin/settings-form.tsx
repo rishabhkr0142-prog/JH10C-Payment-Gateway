@@ -157,7 +157,7 @@ export function SettingsForm({ initial }: { initial: SettingsDraft }) {
                 maxLength={140}
               />
             </Field>
-            <Field label="Link" htmlFor="announcement-href" hint="Use /signup, /docs, or a full https:// URL.">
+            <Field label="Link" htmlFor="announcement-href" hint="Use /login, /docs, or a full https:// URL.">
               <input
                 id="announcement-href"
                 className={inputClass}
