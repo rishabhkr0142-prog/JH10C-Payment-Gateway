@@ -33,8 +33,7 @@ export function SiteFooter({
           <div className="flex flex-col gap-4">
             <Logo siteName={siteName} />
             <p className="max-w-xs text-[13.5px] leading-relaxed text-fg-subtle">
-              Independent UPI payment gateway tooling built around forwarded FamPay receipt emails,
-              signed webhooks, and test mode.
+              Accept UPI payments on your website. Payments are confirmed automatically from your payment receipt emails.
             </p>
             <div className="flex items-center gap-2">
               {whatsappLink ? (
@@ -70,7 +69,10 @@ export function SiteFooter({
             </div>
           </div>
 
-          <FooterColumn title="Product" links={NAV_LINKS.map((l) => ({ ...l }))} />
+          <FooterColumn
+            title="Product"
+            links={NAV_LINKS.filter((l) => l.href !== "/designs").map((l) => ({ ...l }))}
+          />
           <FooterColumn title="Account" links={ACCOUNT_LINKS.map((l) => ({ ...l }))} />
           <FooterColumn title="Legal" links={LEGAL_LINKS.map((l) => ({ ...l }))} />
         </div>

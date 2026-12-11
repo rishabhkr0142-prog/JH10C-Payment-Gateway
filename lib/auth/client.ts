@@ -69,7 +69,7 @@ export function loginHref(nextPath: string): string {
   return `/login?next=${encodeURIComponent(nextPath)}`;
 }
 
-/** Gateway merchants sign in on a separate route with a separate cookie. */
+/** Gateway merchants and admins sign in through the unified `/login` route. */
 export function merchantLoginHref(nextPath = "/dashboard"): string {
-  return `/merchant-login?next=${encodeURIComponent(nextPath)}`;
+  return loginHref(nextPath);
 }

@@ -185,16 +185,6 @@ export default async function LoginPage({
             <p>Requests need administrator approval before API keys are issued.</p>
             <AuthTermsNotice className="pt-1" />
           </div>
-
-          <p className="mt-5 text-center text-[12px] text-fg-subtle">
-            Already approved with email &amp; password?{" "}
-            <Link
-              href="/merchant-login"
-              className="text-fg-muted underline-offset-4 transition-colors hover:text-fg hover:underline"
-            >
-              Sign in
-            </Link>
-          </p>
         </div>
 
         <p className="mt-6 text-center text-[12px] text-fg-subtle">

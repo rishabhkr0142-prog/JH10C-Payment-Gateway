@@ -50,9 +50,6 @@ export function MerchantAccountRequired({ feature }: { feature: string }) {
         <Button href="/dashboard" variant="primary" size="sm" className="w-full sm:w-auto">
           Request merchant access
         </Button>
-        <Button href="/merchant-login" variant="secondary" size="sm" className="w-full sm:w-auto">
-          Merchant sign in
-        </Button>
       </div>
     </div>
   );

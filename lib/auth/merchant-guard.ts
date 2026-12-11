@@ -24,7 +24,7 @@ export async function getMerchantSession(): Promise<MerchantSession | null> {
 
 export async function requireMerchantSession(): Promise<MerchantSession> {
   const session = await getMerchantSession();
-  if (!session) redirect("/merchant-login");
+  if (!session) redirect("/login");
   return session;
 }
 
@@ -35,7 +35,7 @@ export async function requireMerchant() {
   const session = await requireMerchantSession();
   const merchant = await findMerchantById(session.merchantId);
   if (!merchant || !isSessionVersionValid(merchant, session.sv)) {
-    redirect("/merchant-login");
+    redirect("/login");
   }
   return merchant;
 }

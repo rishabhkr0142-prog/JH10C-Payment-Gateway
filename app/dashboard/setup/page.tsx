@@ -141,7 +141,7 @@ export default async function DashboardSetupPage() {
               Account checks: UPI ID, API key, and 2FA
             </h2>
             <p className="mt-0.5 text-[12.5px] text-fg-muted">
-              Sign in with Discord, email, or Google and manage linked sign-in providers in Settings.
+              Sign in with Discord or Google and manage linked sign-in providers in Settings.
             </p>
           </div>
           <StatusPill done={progress.step1Done} />
