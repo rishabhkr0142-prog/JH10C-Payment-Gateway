@@ -74,6 +74,14 @@ export const INDEX_SPECS: IndexSpec[] = [
   },
   {
     collection: "merchants",
+    name: "merchant_google_sub_unique",
+    keys: { googleSub: 1 },
+    unique: true,
+    // Partial so merchants without a linked Google account do not collide.
+    partialFilterExpression: { googleSub: { $type: "string" } },
+  },
+  {
+    collection: "merchants",
     name: "merchant_inbox_unique",
     keys: { inboxId: 1 },
     unique: true,

@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { isSyntheticOAuthEmail } from "@/lib/auth/google";
 import type { MerchantView } from "@/lib/models/gateway-types";
 import { safeHref } from "@/lib/utils";
 
@@ -28,7 +29,7 @@ export function MerchantStatusCard({
 }: {
   merchant: Pick<
     MerchantView,
-    "status" | "businessName" | "email" | "upiId" | "requestedAt" | "reviewedAt" | "reviewNote"
+    "status" | "businessName" | "email" | "googleEmail" | "upiId" | "requestedAt" | "reviewedAt" | "reviewNote"
   >;
   whatsappLink?: string;
   showDashboardLink?: boolean;
@@ -94,8 +95,15 @@ export function MerchantStatusCard({
         {merchant.businessName ? (
           <StatusRow label="Business name" value={merchant.businessName} />
         ) : null}
-        <StatusRow label="UPI ID" value={merchant.upiId} mono />
-        <StatusRow label="Request email" value={merchant.email} />
+        <StatusRow label="UPI ID" value={merchant.upiId || "Not set yet"} mono />
+        <StatusRow
+          label={isSyntheticOAuthEmail(merchant.email) ? "Google account" : "Request email"}
+          value={
+            isSyntheticOAuthEmail(merchant.email)
+              ? merchant.googleEmail || "Verified Google account"
+              : merchant.email
+          }
+        />
         {merchant.reviewedAt ? (
           <StatusRow label="Reviewed on" value={formatDate(merchant.reviewedAt)} />
         ) : null}

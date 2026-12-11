@@ -67,6 +67,13 @@ export const RATE_LIMITS = {
     perMerchant: { limit: 10, windowSeconds: 60 * 60 },
     perIp: { limit: 15, windowSeconds: 60 * 60 },
   },
+  /** Google OIDC start & callback caps per IP. */
+  googleStart: {
+    perIp: { limit: 30, windowSeconds: 10 * 60 },
+  },
+  googleCallback: {
+    perIp: { limit: 30, windowSeconds: 10 * 60 },
+  },
 } as const;
 
 export function loginKeyIp(ip: string): string {
@@ -91,6 +98,14 @@ export function signupKeyEmail(email: string): string {
 
 export function oauthCallbackKeyIp(ip: string): string {
   return `oauth:discord:ip:${ip}`;
+}
+
+export function googleOAuthStartKeyIp(ip: string): string {
+  return `oauth:google:start:ip:${ip}`;
+}
+
+export function googleOAuthCallbackKeyIp(ip: string): string {
+  return `oauth:google:callback:ip:${ip}`;
 }
 
 export function reviewKeyIp(ip: string): string {

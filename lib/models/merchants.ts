@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Collection, Filter, WithId } from "mongodb";
+import { buildGoogleSyntheticEmail, isSyntheticOAuthEmail } from "@/lib/auth/google";
 import { COLLECTIONS, getDb } from "@/lib/db";
 import {
   generateApiKey,
@@ -117,6 +118,16 @@ export function isSessionVersionValid(
   return (sessionVersionFromCookie ?? 1) === (document.sessionVersion ?? 1);
 }
 
+export function hasUsablePasswordLogin(
+  document: Pick<MerchantDocument, "email" | "passwordHash">,
+): boolean {
+  return (
+    !isSyntheticOAuthEmail(document.email) &&
+    typeof document.passwordHash === "string" &&
+    document.passwordHash.startsWith("$2")
+  );
+}
+
 /** Strips secrets. The ONLY function allowed to produce a `MerchantView`. */
 export function toMerchantView(document: WithId<MerchantDocument>): MerchantView {
   return {
@@ -125,6 +136,11 @@ export function toMerchantView(document: WithId<MerchantDocument>): MerchantView
     upiId: document.upiId,
     discordId: document.discordId ?? null,
     discordUsername: document.discordUsername ?? "",
+    discordLinked: Boolean(document.discordId),
+    googleLinked: Boolean(document.googleSub),
+    googleEmail: document.googleEmail ?? null,
+    googleLinkedAt: document.googleLinkedAt ?? null,
+    hasPasswordLogin: hasUsablePasswordLogin(document),
     businessName: document.businessName ?? document.branding?.name ?? "",
     status: resolveMerchantStatus(document),
     requestedAt: document.requestedAt ?? document.createdAt,
@@ -188,6 +204,15 @@ export async function findMerchantByDiscordId(
   if (!discordId) return null;
   const collection = await merchantsCollection();
   const document = await collection.findOne({ discordId: discordId.trim() });
+  return document as MerchantDocumentWithId | null;
+}
+
+export async function findMerchantByGoogleSub(
+  googleSub: string,
+): Promise<MerchantDocumentWithId | null> {
+  if (!googleSub) return null;
+  const collection = await merchantsCollection();
+  const document = await collection.findOne({ googleSub: googleSub.trim() });
   return document as MerchantDocumentWithId | null;
 }
 
@@ -270,6 +295,171 @@ export async function insertPendingMerchant(
 
   const result = await collection.insertOne(document);
   return { ...document, _id: result.insertedId };
+}
+
+/**
+ * Inserts a brand-new isolated merchant request created via Google OIDC sign-in.
+ * Looks up and identifies only by `googleSub`, uses a synthetic internal email so
+ * existing Discord/password accounts sharing the same email never merge or collide,
+ * and starts in `"pending"` status with no API key or forwarding credentials.
+ */
+export async function insertGooglePendingMerchant(input: {
+  googleSub: string;
+  googleEmail: string;
+  displayName: string;
+}): Promise<MerchantDocumentWithId> {
+  const collection = await merchantsCollection();
+  const now = new Date().toISOString();
+  const safeName =
+    input.displayName.trim().slice(0, 60) ||
+    input.googleEmail.split("@")[0].slice(0, 40) ||
+    "Store";
+
+  const document: MerchantDocument = {
+    email: buildGoogleSyntheticEmail(input.googleSub),
+    passwordHash: "",
+    upiId: "",
+    sessionVersion: 1,
+    passwordChangedAt: null,
+    pendingUpiChange: null,
+    discordId: null,
+    discordUsername: "",
+    googleSub: input.googleSub,
+    googleEmail: input.googleEmail,
+    googleLinkedAt: now,
+    businessName: safeName,
+    requestReason: "Created via Continue with Google.",
+    status: "pending",
+    requestedAt: now,
+    reviewedAt: null,
+    reviewedBy: null,
+    reviewNote: "",
+    inboxId: null,
+    apiKeyPrefix: "",
+    apiKeyHash: null,
+    webhookUrl: "",
+    webhookSecret: "",
+    initialApiKeySealed: null,
+    forwardingVerified: false,
+    forwardingConfirmUrl: "",
+    allowedOrigins: [],
+    autoDeleteExpired: normalizeAutoDeleteConfig(undefined),
+    mode: "test",
+    branding: { name: safeName, logoUrl: "", color: "#ffffff" },
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    const result = await collection.insertOne(document);
+    return { ...document, _id: result.insertedId };
+  } catch (error) {
+    // Recover gracefully if two parallel Google callbacks raced for the same sub.
+    if ((error as { code?: number })?.code === 11000) {
+      const existing = await findMerchantByGoogleSub(input.googleSub);
+      if (existing) return existing;
+    }
+    throw error;
+  }
+}
+
+export async function linkGoogleIdentityToMerchant(
+  merchantId: string,
+  input: { googleSub: string; googleEmail: string },
+): Promise<
+  | { ok: true; merchant: MerchantDocumentWithId }
+  | { ok: false; code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATUS"; message: string }
+> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const existingOwner = await findMerchantByGoogleSub(input.googleSub);
+  if (existingOwner && merchantIdString(existingOwner) !== merchantId) {
+    return {
+      ok: false,
+      code: "CONFLICT",
+      message: "This Google account could not be linked to your profile.",
+    };
+  }
+
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  try {
+    const updated = await collection.findOneAndUpdate(
+      { _id: new ObjectId(merchantId), status: "approved" },
+      {
+        $set: {
+          googleSub: input.googleSub,
+          googleEmail: input.googleEmail,
+          googleLinkedAt: now,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "after", includeResultMetadata: false },
+    );
+
+    if (!updated) {
+      return {
+        ok: false,
+        code: "INVALID_STATUS",
+        message: "Only active approved accounts can connect Google.",
+      };
+    }
+
+    return { ok: true, merchant: updated as MerchantDocumentWithId };
+  } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return {
+        ok: false,
+        code: "CONFLICT",
+        message: "This Google account could not be linked to your profile.",
+      };
+    }
+    throw error;
+  }
+}
+
+export async function unlinkGoogleIdentityFromMerchant(
+  merchantId: string,
+): Promise<
+  | { ok: true }
+  | { ok: false; code: "NOT_FOUND" | "NO_OTHER_LOGIN" | "NOT_LINKED"; message: string }
+> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current || resolveMerchantStatus(current) === "deleted") {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+  if (!current.googleSub) {
+    return { ok: false, code: "NOT_LINKED", message: "No Google account is linked." };
+  }
+
+  const hasAlternative = Boolean(current.discordId) || hasUsablePasswordLogin(current);
+  if (!hasAlternative) {
+    return {
+      ok: false,
+      code: "NO_OTHER_LOGIN",
+      message:
+        "You cannot disconnect Google because it is the only login method on this account.",
+    };
+  }
+
+  const collection = await merchantsCollection();
+  await collection.updateOne(
+    { _id: new ObjectId(merchantId) },
+    {
+      $unset: { googleSub: "", googleEmail: "", googleLinkedAt: "" },
+      $set: { updatedAt: new Date().toISOString() },
+    },
+  );
+
+  return { ok: true };
 }
 
 async function allocateUniqueInboxId(): Promise<string> {

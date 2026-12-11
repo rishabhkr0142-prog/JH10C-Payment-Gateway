@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = [
   "password.failed",
   "login.succeeded",
   "login.failed",
+  "google.linked",
+  "google.unlinked",
   "forwarding.verification_received",
   "forwarding.verification_cleared",
   "forwarding.address_rotated",
@@ -83,6 +85,8 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "password.failed": { label: "Password change failed", group: "security" },
   "login.succeeded": { label: "Signed in", group: "security" },
   "login.failed": { label: "Sign-in failed", group: "security" },
+  "google.linked": { label: "Google account linked", group: "security" },
+  "google.unlinked": { label: "Google account disconnected", group: "security" },
 
   "forwarding.verification_received": {
     label: "Gmail forwarding verification received",

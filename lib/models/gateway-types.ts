@@ -95,9 +95,15 @@ export interface MerchantDocument {
   sessionVersion?: number;
   passwordChangedAt?: string | null;
   pendingUpiChange?: PendingUpiChange | null;
-  /** Linked Discord user ID (nullable only for pre-migration legacy rows). */
+  /** Linked Discord user ID (nullable only for pre-migration / Google-only rows). */
   discordId: string | null;
   discordUsername: string;
+  /** Linked Google OIDC `sub` subject (verified Google account identifier). */
+  googleSub?: string | null;
+  /** Verified Google email address stored strictly for display in Settings. */
+  googleEmail?: string | null;
+  /** Timestamp when Google OIDC identity was linked. */
+  googleLinkedAt?: string | null;
   businessName: string;
   requestReason: string;
   status: MerchantStatus;
@@ -145,6 +151,11 @@ export interface MerchantView {
   upiId: string;
   discordId: string | null;
   discordUsername: string;
+  discordLinked?: boolean;
+  googleLinked?: boolean;
+  googleEmail?: string | null;
+  googleLinkedAt?: string | null;
+  hasPasswordLogin?: boolean;
   businessName: string;
   status: MerchantStatus;
   requestedAt: string;

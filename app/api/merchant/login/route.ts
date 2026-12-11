@@ -73,7 +73,11 @@ export async function POST(request: Request) {
   try {
     const merchant = await findMerchantByEmail(email);
 
-    const passwordOk = await bcrypt.compare(password, merchant?.passwordHash ?? DUMMY_HASH);
+    const hashToCompare =
+      merchant?.passwordHash && merchant.passwordHash.startsWith("$2")
+        ? merchant.passwordHash
+        : DUMMY_HASH;
+    const passwordOk = await bcrypt.compare(password, hashToCompare);
 
     if (!merchant || !passwordOk || resolveMerchantStatus(merchant) === "deleted") {
       await writeAudit({

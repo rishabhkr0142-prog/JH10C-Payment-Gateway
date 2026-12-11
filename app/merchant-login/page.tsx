@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
+import {
+  AuthTermsNotice,
+  GoogleAuthNotice,
+  GoogleSignInButton,
+} from "@/components/auth/google-signin-button";
 import { AuthShell } from "@/components/merchant/auth-shell";
 import { LoginForm } from "@/components/merchant/login-form";
+import { isGoogleOAuthConfigured } from "@/lib/auth/google";
+import { hasOfficialGoogleSvg } from "@/lib/auth/google-assets";
 
 /**
  * /merchant-login — SEPARATE from /login on purpose.
@@ -21,7 +28,15 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function MerchantLoginPage() {
+export default async function MerchantLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>;
+}) {
+  const params = await searchParams;
+  const googleConfigured = isGoogleOAuthConfigured();
+  const showOfficialGoogleIcon = googleConfigured ? hasOfficialGoogleSvg() : false;
+
   return (
     <AuthShell
       eyebrow="Merchant portal"
@@ -39,9 +54,29 @@ export default function MerchantLoginPage() {
         </p>
       }
     >
-      <Suspense fallback={<Skeleton />}>
-        <LoginForm />
-      </Suspense>
+      <div className="space-y-4">
+        <GoogleAuthNotice status={params?.google} />
+
+        {googleConfigured ? (
+          <>
+            <GoogleSignInButton
+              href="/api/auth/google/start?returnTo=%2Fdashboard"
+              showOfficialIcon={showOfficialGoogleIcon}
+            />
+            <div className="flex items-center gap-3 text-[11px] font-mono uppercase tracking-[0.14em] text-fg-subtle">
+              <span className="h-px flex-1 bg-line" aria-hidden="true" />
+              <span>or email</span>
+              <span className="h-px flex-1 bg-line" aria-hidden="true" />
+            </div>
+          </>
+        ) : null}
+
+        <Suspense fallback={<Skeleton />}>
+          <LoginForm />
+        </Suspense>
+
+        <AuthTermsNotice />
+      </div>
     </AuthShell>
   );
 }

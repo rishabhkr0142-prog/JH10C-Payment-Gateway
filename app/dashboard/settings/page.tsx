@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
+import { isGoogleOAuthConfigured } from "@/lib/auth/google";
+import { hasOfficialGoogleSvg } from "@/lib/auth/google-assets";
 import { loadDashboardContext } from "@/lib/dashboard/merchant-context";
-import { forwardingAddress, isTotpEnabled } from "@/lib/models/merchants";
+import {
+  forwardingAddress,
+  hasUsablePasswordLogin,
+  isTotpEnabled,
+} from "@/lib/models/merchants";
 import { isTotpEncryptionConfigured } from "@/lib/security/totp";
 import { AllowedDomainsPanel } from "@/components/merchant/allowed-domains-panel";
+import { ConnectedAccountsCard } from "@/components/merchant/connected-accounts-card";
 import {
   DashboardPageHeader,
   MerchantAccountRequired,
@@ -14,8 +21,17 @@ export const metadata: Metadata = {
   title: "Settings",
 };
 
-export default async function DashboardSettingsPage() {
-  const { merchant } = await loadDashboardContext("/dashboard/settings");
+export default async function DashboardSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>;
+}) {
+  const [{ merchant }, params] = await Promise.all([
+    loadDashboardContext("/dashboard/settings"),
+    searchParams,
+  ]);
+  const googleConfigured = isGoogleOAuthConfigured();
+  const showOfficialGoogleIcon = googleConfigured ? hasOfficialGoogleSvg() : false;
 
   return (
     <div className="space-y-6">
@@ -87,6 +103,18 @@ export default async function DashboardSettingsPage() {
               Array.isArray(merchant.backupCodes) ? merchant.backupCodes.length : 0
             }
             totpConfigured={isTotpEncryptionConfigured()}
+          />
+
+          <ConnectedAccountsCard
+            discordLinked={Boolean(merchant.discordId)}
+            discordUsername={merchant.discordUsername ?? ""}
+            googleLinked={Boolean(merchant.googleSub)}
+            googleEmail={merchant.googleEmail ?? null}
+            googleLinkedAt={merchant.googleLinkedAt ?? null}
+            hasPasswordLogin={hasUsablePasswordLogin(merchant)}
+            googleConfigured={googleConfigured}
+            showOfficialGoogleIcon={showOfficialGoogleIcon}
+            initialNotice={params?.google ?? null}
           />
         </div>
       ) : (

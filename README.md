@@ -232,6 +232,8 @@ Copy `.env.example` → `.env.local` for local dev. Add the same keys in
 | `DISCORD_CLIENT_SECRET` | **yes** | 1 | Discord Application OAuth2 Client Secret |
 | `DISCORD_REDIRECT_URI` | **yes** | 1 | Discord OAuth2 callback URL (e.g. `http://localhost:3000/api/auth/discord/callback`) |
 | `OWNER_DISCORD_IDS` | **yes** | 1 | Comma-separated Discord user IDs granted `admin` role for `/admin` |
+| `GOOGLE_CLIENT_ID` | no | 1 | Google OAuth2 / OIDC Client ID for merchant `"Continue with Google"` login (hidden if unset) |
+| `GOOGLE_CLIENT_SECRET` | no | 1 | Google OAuth2 / OIDC Client Secret for server-side PKCE code exchange |
 | `AUTH_SECRET` | **yes** | 1 | Signs the Discord session, OAuth state, and merchant cookies (32-byte base64) |
 | `INBOUND_DOMAIN` | no | 1 | Suffix for `<inboxId>@<INBOUND_DOMAIN>`; defaults to `inbound.localhost` |
 | `INBOUND_WEBHOOK_SECRET` | no | 3 | Shared secret the inbound-email provider must present |
