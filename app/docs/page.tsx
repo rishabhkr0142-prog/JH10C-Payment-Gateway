@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { DEFAULT_SUPPORT_MESSAGE } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import { ORDER_EXPIRY_MINUTES, ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 
 export const metadata: Metadata = {
@@ -157,6 +160,11 @@ export default function DocsPage() {
           <Button href="/login" variant="primary" size="sm">
             Get started
           </Button>
+          <WhatsAppSupportLink
+            message={DEFAULT_SUPPORT_MESSAGE}
+            variant="secondary"
+            showOfficialIcon={hasOfficialWhatsAppSvg()}
+          />
           <Button href="/" variant="secondary" size="sm">
             Back to home
           </Button>

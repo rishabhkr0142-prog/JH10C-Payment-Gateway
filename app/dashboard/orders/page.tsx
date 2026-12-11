@@ -22,6 +22,9 @@ import {
 } from "@/components/merchant/orders-table";
 import { StatTile } from "@/components/merchant/stat-tile";
 import { Button } from "@/components/ui/button";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { buildDashboardSupportMessage } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 
 export const metadata: Metadata = {
   title: "Orders",
@@ -104,6 +107,12 @@ export default async function DashboardOrdersPage() {
             <Button href="/dashboard/api-key" variant="secondary" size="sm" className="w-full sm:w-auto">
               View API key
             </Button>
+            <WhatsAppSupportLink
+              message={buildDashboardSupportMessage(merchant.branding?.name || merchant.businessName)}
+              variant="secondary"
+              showOfficialIcon={hasOfficialWhatsAppSvg()}
+              className="w-full sm:w-auto"
+            />
           </div>
         </div>
       ) : (

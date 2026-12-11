@@ -5,6 +5,9 @@ import { queryAuditEvents } from "@/lib/audit/log";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RefreshButton } from "@/components/ui/refresh-button";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { buildDashboardSupportMessage } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import {
   activeForwardingConfirmation,
@@ -115,6 +118,11 @@ export default async function DashboardPage() {
             <Button href="/docs" variant="secondary" size="sm">
               Read API docs
             </Button>
+            <WhatsAppSupportLink
+              message={buildDashboardSupportMessage(discordSession.username)}
+              variant="secondary"
+              showOfficialIcon={hasOfficialWhatsAppSvg()}
+            />
             <RefreshButton />
           </div>
         </div>
@@ -332,11 +340,19 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <p className="rounded-xl border border-line bg-ink-raised p-4 text-[12px] leading-relaxed text-fg-subtle">
-        <strong className="font-medium text-fg-muted">Disclaimer:</strong> {BRAND.name} is an
-        independent tool and is not an official FamPay product. Payment matching relies on forwarded
-        receipt emails and DKIM signatures — a convenience layer, not a bank-grade guarantee.
-      </p>
+      <div className="flex flex-col gap-3 rounded-xl border border-line bg-ink-raised p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[12px] leading-relaxed text-fg-subtle">
+          <strong className="font-medium text-fg-muted">Disclaimer:</strong> {BRAND.name} is an
+          independent tool and is not an official FamPay product. Payment matching relies on forwarded
+          receipt emails and DKIM signatures — a convenience layer, not a bank-grade guarantee.
+        </p>
+        <WhatsAppSupportLink
+          message={buildDashboardSupportMessage(displayName)}
+          variant="secondary"
+          showOfficialIcon={hasOfficialWhatsAppSvg()}
+          className="shrink-0"
+        />
+      </div>
     </div>
   );
 }

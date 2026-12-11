@@ -1,31 +1,26 @@
 import { Button } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
-import { DiscordIcon, WhatsAppIcon } from "@/components/ui/icons";
+import { DiscordIcon } from "@/components/ui/icons";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { DEFAULT_SUPPORT_MESSAGE } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import { safeHref } from "@/lib/utils";
 
 /**
  * Contact & support banner.
- *
- * Only renders when at least one real contact channel (WhatsApp, Discord, or
- * support email) is configured in siteSettings. Never invents fake links or
- * unverified SLA claims.
+ * Always renders the centralized WhatsApp support link alongside any configured Discord/email channels.
  */
 export function SupportSection({
-  whatsappLink,
   discordLink,
   supportEmail,
 }: {
-  whatsappLink: string;
+  whatsappLink?: string;
   discordLink: string;
   supportEmail?: string;
 }) {
-  const hasWhatsapp = Boolean(whatsappLink.trim());
   const hasDiscord = Boolean(discordLink.trim());
   const hasEmail = Boolean(supportEmail?.trim());
-
-  if (!hasWhatsapp && !hasDiscord && !hasEmail) {
-    return null;
-  }
+  const showOfficialWhatsAppIcon = hasOfficialWhatsAppSvg();
 
   return (
     <section
@@ -56,21 +51,16 @@ export function SupportSection({
             </p>
 
             <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
-              {hasWhatsapp ? (
-                <Button
-                  href={safeHref(whatsappLink)}
-                  variant="primary"
-                  size="lg"
-                  className="w-full sm:w-auto"
-                >
-                  <WhatsAppIcon className="h-4 w-4" />
-                  Chat on WhatsApp
-                </Button>
-              ) : null}
+              <WhatsAppSupportLink
+                message={DEFAULT_SUPPORT_MESSAGE}
+                variant="primary"
+                showOfficialIcon={showOfficialWhatsAppIcon}
+                className="min-h-12 w-full sm:w-auto"
+              />
               {hasDiscord ? (
                 <Button
                   href={safeHref(discordLink)}
-                  variant={hasWhatsapp ? "secondary" : "primary"}
+                  variant="secondary"
                   size="lg"
                   className="w-full sm:w-auto"
                 >

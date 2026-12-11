@@ -1,8 +1,9 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import { isSyntheticOAuthEmail } from "@/lib/auth/google";
 import type { MerchantView } from "@/lib/models/gateway-types";
-import { safeHref } from "@/lib/utils";
+import { buildErrorSupportMessage } from "@/lib/support";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -24,7 +25,7 @@ function formatDate(iso: string | null): string {
  */
 export function MerchantStatusCard({
   merchant,
-  whatsappLink = "",
+  whatsappLink: _whatsappLink = "",
   showDashboardLink = false,
 }: {
   merchant: Pick<
@@ -34,7 +35,6 @@ export function MerchantStatusCard({
   whatsappLink?: string;
   showDashboardLink?: boolean;
 }) {
-  const safeWhatsapp = whatsappLink ? safeHref(whatsappLink) : "";
 
   const copy = {
     pending: {
@@ -115,18 +115,11 @@ export function MerchantStatusCard({
             Open status dashboard
           </Button>
         ) : null}
-        {safeWhatsapp && safeWhatsapp !== "#" ? (
-          <Button
-            href={safeWhatsapp}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant={showDashboardLink ? "secondary" : "primary"}
-            size="sm"
-            className="w-full sm:w-auto"
-          >
-            Contact WhatsApp support
-          </Button>
-        ) : null}
+        <WhatsAppSupportLink
+          message={buildErrorSupportMessage(`Merchant account ${merchant.status}`)}
+          variant={showDashboardLink ? "secondary" : "primary"}
+          className="w-full sm:w-auto"
+        />
         <Button href="/" variant="ghost" size="sm" className="w-full sm:w-auto">
           Back to home
         </Button>

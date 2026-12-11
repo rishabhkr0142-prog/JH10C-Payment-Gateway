@@ -9,6 +9,7 @@ import {
 import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { Badge } from "@/components/ui/badge";
 import { Logo } from "@/components/ui/logo";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import { getAuthSession } from "@/lib/auth/guard";
 import { isGoogleOAuthConfigured } from "@/lib/auth/google";
 import { hasOfficialGoogleSvg } from "@/lib/auth/google-assets";
@@ -16,6 +17,8 @@ import { getMerchantSession } from "@/lib/auth/merchant-guard";
 import { sanitizeRelativeRedirect } from "@/lib/auth/token";
 import { BRAND } from "@/lib/brand";
 import { findMerchantById, isSessionVersionValid } from "@/lib/models/merchants";
+import { buildErrorSupportMessage, DEFAULT_SUPPORT_MESSAGE } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 
 /**
  * /login — Unified merchant & owner sign-in page (Discord OAuth2 + Google OIDC).
@@ -119,6 +122,7 @@ export default async function LoginPage({
 
   const googleConfigured = isGoogleOAuthConfigured();
   const showOfficialGoogleIcon = googleConfigured ? hasOfficialGoogleSvg() : false;
+  const showOfficialWhatsAppIcon = hasOfficialWhatsAppSvg();
   const errorInfo = resolveLoginError(params);
 
   return (
@@ -152,6 +156,13 @@ export default async function LoginPage({
               >
                 <p className="text-[13px] font-semibold text-fg">{errorInfo.title}</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-fg-muted">{errorInfo.detail}</p>
+                <div className="mt-2">
+                  <WhatsAppSupportLink
+                    message={buildErrorSupportMessage(errorInfo.title)}
+                    variant="inline"
+                    showOfficialIcon={showOfficialWhatsAppIcon}
+                  />
+                </div>
               </div>
             ) : null}
 
@@ -187,11 +198,17 @@ export default async function LoginPage({
           </div>
         </div>
 
-        <p className="mt-6 text-center text-[12px] text-fg-subtle">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[12px] text-fg-subtle">
           <Link href="/" className="underline-offset-4 transition-colors hover:text-fg hover:underline">
             ← Back to {BRAND.name}
           </Link>
-        </p>
+          <span aria-hidden="true">·</span>
+          <WhatsAppSupportLink
+            message={DEFAULT_SUPPORT_MESSAGE}
+            variant="inline"
+            showOfficialIcon={showOfficialWhatsAppIcon}
+          />
+        </div>
       </div>
     </div>
   );

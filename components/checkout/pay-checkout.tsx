@@ -14,8 +14,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/ui/logo";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import { Field } from "@/components/admin/form-controls";
 import { BRAND } from "@/lib/brand";
+import {
+  buildCheckoutPayerSupportMessage,
+  buildErrorSupportMessage,
+  formatShortOrderRef,
+} from "@/lib/support";
 import {
   DEFAULT_CHECKOUT_BRANDING,
   getCheckoutThemeCssVars,
@@ -69,6 +75,7 @@ export interface CheckoutOrderProps {
   isEmbed: boolean;
   validatedParentOrigin: string | null;
   supportEmail: string;
+  showOfficialWhatsAppIcon?: boolean;
   branding?: CheckoutBrandingView;
   previewMode?: boolean;
 }
@@ -108,6 +115,7 @@ export function PayCheckout({
   isEmbed,
   validatedParentOrigin,
   supportEmail,
+  showOfficialWhatsAppIcon = false,
   branding,
   previewMode = false,
 }: CheckoutOrderProps) {
@@ -481,6 +489,20 @@ export function PayCheckout({
             ? `Support: ${supportEmail}`
             : "Need help? Contact the store support team."}
       </p>
+      {!effectiveSupportLine ? (
+        <div className="pt-0.5">
+          <WhatsAppSupportLink
+            message={buildCheckoutPayerSupportMessage({
+              externalOrderId,
+              orderId,
+              amountPaise,
+            })}
+            label="Payment problem? WhatsApp support"
+            variant="inline"
+            showOfficialIcon={showOfficialWhatsAppIcon}
+          />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 text-[11px] text-fg-subtle">
         <span className="font-medium">Secured by {BRAND.name}</span>
         <Logo size="sm" asLink={false} />
@@ -613,6 +635,15 @@ export function PayCheckout({
                   <p className="mt-1 text-[13px] text-fg-muted">
                     This checkout window for {externalOrderId} has closed.
                   </p>
+                  <div className="mt-2">
+                    <WhatsAppSupportLink
+                      message={buildErrorSupportMessage(
+                        `Order expired (${formatShortOrderRef(externalOrderId, orderId)})`,
+                      )}
+                      variant="inline"
+                      showOfficialIcon={showOfficialWhatsAppIcon}
+                    />
+                  </div>
                 </div>
                 {!isEmbed && returnUrl ? (
                   <div className="pt-1">

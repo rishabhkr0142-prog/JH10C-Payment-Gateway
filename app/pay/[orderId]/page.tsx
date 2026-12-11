@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { PayCheckout, type CheckoutUpiAppBadge } from "@/components/checkout/pay-checkout";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import {
   formatCheckoutDescription,
   sanitizeCheckoutStoreName,
@@ -18,6 +19,8 @@ import { hasRecentUnclaimedPaymentWithDifferentUtr } from "@/lib/models/payments
 import { paiseToUpiAmount } from "@/lib/money";
 import { ORDER_EXPIRY_SECONDS } from "@/lib/orders/constants";
 import { computeOrderItemsBreakdown } from "@/lib/orders/details-core";
+import { buildErrorSupportMessage } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import { validateSafeReturnUrl } from "@/lib/validation-gateway";
 
 /**
@@ -79,11 +82,18 @@ export default async function PayPage({
   if (isEmbed && !framing.embedAllowed) {
     return (
       <main className="flex min-h-[260px] items-center justify-center bg-ink p-6 text-center text-fg">
-        <div className="max-w-sm space-y-2 rounded-xl border border-line bg-ink-raised p-5">
+        <div className="max-w-sm space-y-3 rounded-xl border border-line bg-ink-raised p-5">
           <p className="text-[14px] font-semibold text-fg">Embedding unavailable</p>
           <p className="text-[12.5px] leading-relaxed text-fg-muted">
             This merchant has not enabled popup checkout embedding for this website origin.
           </p>
+          <div className="pt-1">
+            <WhatsAppSupportLink
+              message={buildErrorSupportMessage("Checkout embedding unavailable")}
+              variant="secondary"
+              showOfficialIcon={hasOfficialWhatsAppSvg()}
+            />
+          </div>
         </div>
       </main>
     );
@@ -185,6 +195,7 @@ export default async function PayPage({
       isEmbed={isEmbed}
       validatedParentOrigin={framing.validatedParentOrigin}
       supportEmail={siteSettings?.supportEmail ?? ""}
+      showOfficialWhatsAppIcon={hasOfficialWhatsAppSvg()}
     />
   );
 }

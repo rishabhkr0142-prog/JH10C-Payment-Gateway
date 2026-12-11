@@ -14,6 +14,9 @@ import {
   DashboardPageHeader,
   MerchantAccountRequired,
 } from "@/components/merchant/merchant-required";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { buildForwardingSupportMessage } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 
 export const metadata: Metadata = {
   title: "Email forwarding",
@@ -42,14 +45,28 @@ export default async function DashboardForwardingPage() {
       />
 
       {merchant ? (
-        <ForwardingPanel
-          forwardingAddress={forwardingAddress(merchant.inboxId)}
-          verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
-          confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
-          initialVerifications={verifications}
-          stats={normalizeInboundStats(merchant.inboundStats)}
-          canRotate={resolveMerchantStatus(merchant) === "approved"}
-        />
+        <div className="space-y-4">
+          <ForwardingPanel
+            forwardingAddress={forwardingAddress(merchant.inboxId)}
+            verified={Boolean(merchant.forwardingVerified || (merchant.inboundStats?.accepted ?? 0) > 0)}
+            confirmation={activeForwardingConfirmation(merchant.forwardingConfirmation)}
+            initialVerifications={verifications}
+            stats={normalizeInboundStats(merchant.inboundStats)}
+            canRotate={resolveMerchantStatus(merchant) === "approved"}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-ink-raised px-4 py-3">
+            <p className="text-[12.5px] text-fg-muted">
+              Stuck on Gmail forwarding filter or confirmation?
+            </p>
+            <WhatsAppSupportLink
+              message={buildForwardingSupportMessage(
+                merchant.branding?.name || merchant.businessName,
+              )}
+              variant="secondary"
+              showOfficialIcon={hasOfficialWhatsAppSvg()}
+            />
+          </div>
+        </div>
       ) : (
         <MerchantAccountRequired feature="email forwarding" />
       )}

@@ -7,6 +7,7 @@ import { ActionProgress, useActionProgress } from "@/components/ui/action-progre
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import { inputClass } from "@/components/admin/form-controls";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import {
@@ -15,6 +16,7 @@ import {
   type SafeOrderDetailView,
 } from "@/lib/orders/details-core";
 import { formatPaise } from "@/lib/money";
+import { buildOrderSupportMessage } from "@/lib/support";
 
 export interface DashboardOrderListItem extends SafeOrderDetailView {
   checkoutUrl: string | null;
@@ -485,7 +487,15 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          {order.status === "pending" && order.checkoutUrl ? (
+                          <WhatsAppSupportLink
+                      message={buildOrderSupportMessage({
+                        externalOrderId: order.externalOrderId,
+                        amountPaise: order.amountPaise,
+                        status: order.status,
+                      })}
+                      variant="ghost"
+                    />
+                    {order.status === "pending" && order.checkoutUrl ? (
                             <LiquidCopy
                               value={order.checkoutUrl}
                               label="Copy checkout link"
@@ -494,6 +504,15 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
                               variant="ghost"
                             />
                           ) : null}
+                          <WhatsAppSupportLink
+                            message={buildOrderSupportMessage({
+                              externalOrderId: order.externalOrderId,
+                              amountPaise: order.amountPaise,
+                              status: order.status,
+                            })}
+                            label="Support"
+                            variant="ghost"
+                          />
                           <Link
                             href={detailHref}
                             className="inline-flex min-h-9 items-center rounded-lg border border-line bg-surface px-3 text-[12px] font-medium text-fg transition-colors hover:border-line-strong hover:bg-surface-hover"
@@ -570,6 +589,14 @@ export function OrdersTable({ orders }: { orders: DashboardOrderListItem[] }) {
                     >
                       View
                     </Link>
+                    <WhatsAppSupportLink
+                      message={buildOrderSupportMessage({
+                        externalOrderId: order.externalOrderId,
+                        amountPaise: order.amountPaise,
+                        status: order.status,
+                      })}
+                      variant="ghost"
+                    />
                     {order.status === "pending" && order.checkoutUrl ? (
                       <LiquidCopy
                         value={order.checkoutUrl}

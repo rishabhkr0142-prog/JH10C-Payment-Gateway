@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { DEFAULT_SUPPORT_MESSAGE } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 
 /**
  * Shared shell for /terms, /privacy and /refunds.
@@ -36,18 +39,24 @@ export function LegalPage({
         ))}
       </div>
 
-      <div className="mt-12 border-t border-line pt-6">
-        <p className="text-[12.5px] text-fg-subtle">
-          Questions?{" "}
-          <Link href="/#support" className="text-fg-muted underline-offset-4 hover:text-fg hover:underline">
-            Contact support
-          </Link>{" "}
-          or{" "}
-          <Link href="/" className="text-fg-muted underline-offset-4 hover:text-fg hover:underline">
-            return to the store
-          </Link>
-          .
-        </p>
+      <div className="mt-12 space-y-3 border-t border-line pt-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <WhatsAppSupportLink
+            message={DEFAULT_SUPPORT_MESSAGE}
+            variant="secondary"
+            showOfficialIcon={hasOfficialWhatsAppSvg()}
+          />
+          <p className="text-[12.5px] text-fg-subtle">
+            <Link href="/#support" className="text-fg-muted underline-offset-4 hover:text-fg hover:underline">
+              All contact channels
+            </Link>{" "}
+            or{" "}
+            <Link href="/" className="text-fg-muted underline-offset-4 hover:text-fg hover:underline">
+              return to the store
+            </Link>
+            .
+          </p>
+        </div>
       </div>
     </article>
   );

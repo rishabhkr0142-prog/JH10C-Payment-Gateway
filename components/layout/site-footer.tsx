@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
-import { DiscordIcon, WhatsAppIcon } from "@/components/ui/icons";
+import { DiscordIcon } from "@/components/ui/icons";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { DEFAULT_SUPPORT_MESSAGE } from "@/lib/support";
 import { ACCOUNT_LINKS, LEGAL_LINKS, NAV_LINKS } from "@/lib/nav";
 import { safeHref } from "@/lib/utils";
 
@@ -12,13 +14,15 @@ import { safeHref } from "@/lib/utils";
 export function SiteFooter({
   siteName,
   supportEmail,
-  whatsappLink,
+  whatsappLink: _whatsappLink,
   discordLink,
+  showOfficialWhatsAppIcon = false,
 }: {
   siteName: string;
   supportEmail: string;
-  whatsappLink: string;
+  whatsappLink?: string;
   discordLink: string;
+  showOfficialWhatsAppIcon?: boolean;
 }) {
   const year = new Date().getFullYear();
 
@@ -36,17 +40,13 @@ export function SiteFooter({
               Accept UPI payments on your website. Payments are confirmed automatically from your payment receipt emails.
             </p>
             <div className="flex items-center gap-2">
-              {whatsappLink ? (
-                <a
-                  href={safeHref(whatsappLink)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Chat on WhatsApp"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-fg-subtle transition-colors hover:border-line-strong hover:text-fg"
-                >
-                  <WhatsAppIcon className="h-4 w-4" />
-                </a>
-              ) : null}
+              <WhatsAppSupportLink
+                message={DEFAULT_SUPPORT_MESSAGE}
+                variant="chip"
+                iconOnly
+                showOfficialIcon={showOfficialWhatsAppIcon}
+                ariaLabel="WhatsApp support"
+              />
               {discordLink ? (
                 <a
                   href={safeHref(discordLink)}

@@ -10,6 +10,12 @@ import {
 import { StatTile } from "@/components/merchant/stat-tile";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import {
+  buildDashboardSupportMessage,
+  buildUnmatchedPaymentSupportMessage,
+} from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 
 export const metadata: Metadata = {
   title: "Unmatched payments",
@@ -48,6 +54,8 @@ export default async function DashboardUnmatchedPage() {
   }
 
   const merchantId = merchantIdString(merchant);
+  const storeLabel = merchant.branding?.name || merchant.businessName;
+  const showOfficialWhatsAppIcon = hasOfficialWhatsAppSvg();
   const payments = await listUnmatchedPayments(merchantId, 50);
 
   return (
@@ -81,6 +89,12 @@ export default async function DashboardUnmatchedPage() {
             <Button href="/dashboard" variant="ghost" size="sm" className="w-full sm:w-auto">
               Back to overview
             </Button>
+            <WhatsAppSupportLink
+              message={buildDashboardSupportMessage(storeLabel)}
+              variant="secondary"
+              showOfficialIcon={showOfficialWhatsAppIcon}
+              className="w-full sm:w-auto"
+            />
           </div>
         </div>
       ) : (
@@ -94,6 +108,7 @@ export default async function DashboardUnmatchedPage() {
                   <th className="px-4 py-3">Amount</th>
                   <th className="px-4 py-3">Payment time</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Support</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -101,6 +116,7 @@ export default async function DashboardUnmatchedPage() {
                   const id = payment._id.toString();
                   const timestamp =
                     payment.paymentTimeUtc ?? payment.paidAt ?? payment.receivedAt ?? payment.createdAt;
+                  const formattedTime = formatPaymentTime(timestamp);
                   return (
                     <tr key={id} className="hover:bg-surface-hover/50">
                       <td className="px-4 py-3 font-mono text-fg">{payment.utr}</td>
@@ -108,7 +124,7 @@ export default async function DashboardUnmatchedPage() {
                         {formatPaise(payment.amountPaise)}
                       </td>
                       <td className="px-4 py-3 text-fg-muted">
-                        <span>{formatPaymentTime(timestamp)}</span>
+                        <span>{formattedTime}</span>
                         {payment.timeMismatch ? (
                           <span className="ml-2 inline-flex rounded border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-fg-subtle">
                             Time mismatch
@@ -117,6 +133,16 @@ export default async function DashboardUnmatchedPage() {
                       </td>
                       <td className="px-4 py-3">
                         <Badge tone="line">{payment.status}</Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <WhatsAppSupportLink
+                          message={buildUnmatchedPaymentSupportMessage({
+                            amountPaise: payment.amountPaise,
+                            paymentTime: formattedTime,
+                          })}
+                          variant="ghost"
+                          showOfficialIcon={showOfficialWhatsAppIcon}
+                        />
                       </td>
                     </tr>
                   );
@@ -131,6 +157,7 @@ export default async function DashboardUnmatchedPage() {
               const id = payment._id.toString();
               const timestamp =
                 payment.paymentTimeUtc ?? payment.paidAt ?? payment.receivedAt ?? payment.createdAt;
+              const formattedTime = formatPaymentTime(timestamp);
               return (
                 <li key={id} className="card space-y-2.5 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -146,7 +173,7 @@ export default async function DashboardUnmatchedPage() {
                     </div>
                     <div className="flex justify-between gap-2">
                       <dt className="text-fg-subtle">Payment time</dt>
-                      <dd className="text-right text-fg-muted">{formatPaymentTime(timestamp)}</dd>
+                      <dd className="text-right text-fg-muted">{formattedTime}</dd>
                     </div>
                     {payment.timeMismatch ? (
                       <div className="flex justify-between gap-2">
@@ -155,6 +182,17 @@ export default async function DashboardUnmatchedPage() {
                       </div>
                     ) : null}
                   </dl>
+                  <div className="pt-1">
+                    <WhatsAppSupportLink
+                      message={buildUnmatchedPaymentSupportMessage({
+                        amountPaise: payment.amountPaise,
+                        paymentTime: formattedTime,
+                      })}
+                      variant="ghost"
+                      showOfficialIcon={showOfficialWhatsAppIcon}
+                      className="w-full"
+                    />
+                  </div>
                 </li>
               );
             })}

@@ -2,9 +2,11 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
 import { RefreshButton } from "@/components/ui/refresh-button";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
 import type { SafeAuditLogView } from "@/lib/audit/log-core";
 import type { SafeOrderDetailView } from "@/lib/orders/details-core";
 import { formatPaise } from "@/lib/money";
+import { buildOrderSupportMessage } from "@/lib/support";
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return "—";
@@ -62,6 +64,14 @@ export function OrderDetailView({
               variant="secondary"
             />
           ) : null}
+          <WhatsAppSupportLink
+            message={buildOrderSupportMessage({
+              externalOrderId: order.externalOrderId,
+              amountPaise: order.amountPaise,
+              status: order.status,
+            })}
+            variant="secondary"
+          />
           <RefreshButton />
         </div>
       </div>

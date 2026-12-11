@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { LiquidCopy } from "@/components/ui/liquid-copy";
+import { WhatsAppSupportLink } from "@/components/ui/whatsapp-support-link";
+import { buildPageSupportMessage } from "@/lib/support";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import {
   DashboardPageHeader,
   MerchantAccountRequired,
@@ -405,6 +408,20 @@ export default async function DashboardSetupPage() {
           <code className="font-mono text-fg">GET {baseUrl}/api/orders/{"{orderId}"}</code> in the meantime.
         </p>
       </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-ink-raised px-4 py-3">
+        <p className="text-[12.5px] text-fg-muted">
+          Questions about integrating {BRAND.name} into your website?
+        </p>
+        <WhatsAppSupportLink
+          message={buildPageSupportMessage(
+            "Setup guide",
+            merchant.branding?.name || merchant.businessName,
+          )}
+          variant="secondary"
+          showOfficialIcon={hasOfficialWhatsAppSvg()}
+        />
+      </div>
     </div>
   );
 }

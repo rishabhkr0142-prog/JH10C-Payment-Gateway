@@ -19,6 +19,7 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { DesignSwitcher } from "@/components/design/design-switcher";
 import { getSiteSettings } from "@/lib/data";
 import { BRAND } from "@/lib/brand";
+import { hasOfficialWhatsAppSvg } from "@/lib/support-assets";
 import { absoluteUrl } from "@/lib/utils";
 import { DEFAULT_DESIGN_ID, DESIGN_COOKIE_KEY, DESIGN_STORAGE_KEY } from "@/lib/designs";
 
@@ -229,6 +230,7 @@ export default async function RootLayout({
               supportEmail={settings?.supportEmail ?? ""}
               whatsappLink={settings?.whatsappLink ?? ""}
               discordLink={settings?.discordLink ?? ""}
+              showOfficialWhatsAppIcon={hasOfficialWhatsAppSvg()}
             />
           }
         >
