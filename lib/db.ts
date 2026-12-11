@@ -90,4 +90,6 @@ export const COLLECTIONS = {
   inboundTokens: "inboundTokens",
   forwardingVerifications: "forwardingVerifications",
   admins: "admins",
+  bans: "bans",
+  retiredInboxes: "retiredInboxes",
 } as const;

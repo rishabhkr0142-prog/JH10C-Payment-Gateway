@@ -22,6 +22,7 @@ import {
   merchantIdString,
   resolveMerchantStatus,
 } from "@/lib/models/merchants";
+import { BannedIdentityError, findActiveBan } from "@/lib/models/bans";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { googleOAuthCallbackKeyIp, RATE_LIMITS } from "@/lib/rate-limit-policy";
 
@@ -292,7 +293,43 @@ export async function GET(request: Request) {
 
   // Login / signup mode: strictly match `googleSub` ONLY, never email.
   try {
+    const activeBan = await findActiveBan({
+      googleSub: verified.identity.sub,
+      email: verified.identity.email,
+    });
+    if (activeBan) {
+      await logEvent({
+        actorId: "google:banned",
+        actorRole: "merchant",
+        merchantId: activeBan.merchantId,
+        action: "login.failed",
+        targetType: "session",
+        targetId: activeBan.merchantId ?? "banned",
+        outcome: "failure",
+        ip,
+        userAgent,
+        meta: { method: "google", provider: "google", reason: "banned" },
+      });
+      return redirectAndClear(reqUrl.origin, "/login", { error: "banned" });
+    }
+
     let merchant = await findMerchantByGoogleSub(verified.identity.sub);
+
+    if (merchant && resolveMerchantStatus(merchant) === "banned") {
+      await logEvent({
+        actorId: merchantIdString(merchant),
+        actorRole: "merchant",
+        merchantId: merchantIdString(merchant),
+        action: "login.failed",
+        targetType: "session",
+        targetId: merchantIdString(merchant),
+        outcome: "failure",
+        ip,
+        userAgent,
+        meta: { method: "google", provider: "google", reason: "banned" },
+      });
+      return redirectAndClear(reqUrl.origin, "/login", { error: "banned" });
+    }
 
     if (merchant && resolveMerchantStatus(merchant) === "deleted") {
       await logEvent({
@@ -307,15 +344,22 @@ export async function GET(request: Request) {
         userAgent,
         meta: { method: "google", provider: "google", reason: "deleted_account" },
       });
-      return redirectAndClear(reqUrl.origin, "/merchant-login", { google: "error" });
+      return redirectAndClear(reqUrl.origin, "/login", { google: "error" });
     }
 
     if (!merchant) {
-      merchant = await insertGooglePendingMerchant({
-        googleSub: verified.identity.sub,
-        googleEmail: verified.identity.email,
-        displayName: verified.identity.name,
-      });
+      try {
+        merchant = await insertGooglePendingMerchant({
+          googleSub: verified.identity.sub,
+          googleEmail: verified.identity.email,
+          displayName: verified.identity.name,
+        });
+      } catch (err) {
+        if (err instanceof BannedIdentityError) {
+          return redirectAndClear(reqUrl.origin, "/login", { error: "banned" });
+        }
+        throw err;
+      }
     }
 
     const merchantId = merchantIdString(merchant);

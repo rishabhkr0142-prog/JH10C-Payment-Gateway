@@ -27,14 +27,17 @@ export function MerchantStatusCard({
   merchant,
   whatsappLink: _whatsappLink = "",
   showDashboardLink = false,
+  banReason = null,
 }: {
   merchant: Pick<
     MerchantView,
     "status" | "businessName" | "email" | "googleEmail" | "upiId" | "requestedAt" | "reviewedAt" | "reviewNote"
-  >;
+  > & { banReason?: string | null };
   whatsappLink?: string;
   showDashboardLink?: boolean;
+  banReason?: string | null;
 }) {
+  const effectiveBanReason = banReason ?? merchant.banReason ?? null;
 
   const copy = {
     pending: {
@@ -51,6 +54,11 @@ export function MerchantStatusCard({
       badge: "Suspended",
       title: "Your merchant account is suspended",
       body: "Access to the merchant dashboard, API key actions, and API order creation is disabled while this account is suspended.",
+    },
+    banned: {
+      badge: "Banned",
+      title: "Your account is banned",
+      body: "This account has been banned by an administrator. Sign-in, dashboard access, API requests, and inbound payments are disabled.",
     },
     deleted: {
       badge: "Deleted",
@@ -80,13 +88,13 @@ export function MerchantStatusCard({
         <p className="mt-2 text-[13.5px] leading-relaxed text-fg-muted">{copy.body}</p>
       </div>
 
-      {merchant.reviewNote ? (
+      {effectiveBanReason || merchant.reviewNote ? (
         <div className="ds-input border border-line-strong bg-surface-hover px-3.5 py-3">
           <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-            Administrator note
+            {merchant.status === "banned" ? "Ban reason" : "Administrator note"}
           </p>
           <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed text-fg">
-            {merchant.reviewNote}
+            {merchant.status === "banned" ? effectiveBanReason || merchant.reviewNote : merchant.reviewNote}
           </p>
         </div>
       ) : null}

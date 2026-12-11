@@ -50,6 +50,9 @@ export const AUDIT_ACTIONS = [
   "admin.removed",
   "merchant.access_granted",
   "merchant.access_revoked",
+  "merchant.banned",
+  "merchant.unbanned",
+  "merchant.deleted",
   "merchant.soft_deleted",
   "merchant.purged",
   "merchant.moderated",
@@ -111,6 +114,9 @@ const ACTION_SPECS: Record<string, ActionMetaSpec> = {
   "admin.removed": { label: "Admin removed", group: "admin", adminOnly: true },
   "merchant.access_granted": { label: "Merchant access granted", group: "admin" },
   "merchant.access_revoked": { label: "Merchant access revoked", group: "admin" },
+  "merchant.banned": { label: "Merchant banned", group: "admin", adminOnly: true },
+  "merchant.unbanned": { label: "Merchant unbanned", group: "admin", adminOnly: true },
+  "merchant.deleted": { label: "Merchant deleted and cleared", group: "admin", adminOnly: true },
   "merchant.soft_deleted": { label: "Merchant soft deleted", group: "admin" },
   "merchant.purged": { label: "Merchant permanently purged", group: "admin", adminOnly: true },
   "merchant.moderated": { label: "Merchant status updated", group: "admin" },
@@ -185,6 +191,10 @@ export const ALLOWED_META_KEYS = new Set<string>([
   "afterMinutes",
   "changedFields",
   "cooldownBypassed",
+  "identityTypesCount",
+  "payments",
+  "orders",
+  "reviews",
 ]);
 
 const FORBIDDEN_SECRET_PATTERNS = [

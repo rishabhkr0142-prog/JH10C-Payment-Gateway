@@ -16,6 +16,7 @@ import {
   merchantIdString,
   resolveMerchantStatus,
 } from "@/lib/models/merchants";
+import { findActiveBan } from "@/lib/models/bans";
 import { clientIp, rateLimitAll } from "@/lib/rate-limit";
 import {
   RATE_LIMITS,
@@ -78,6 +79,24 @@ export async function POST(request: Request) {
   }
 
   try {
+    const activeBan = await findActiveBan({
+      discordId: discordSession.discordId,
+      email,
+    });
+    if (activeBan) {
+      await writeAudit({
+        actor: discordSession.discordId,
+        action: "merchant.signup.banned",
+        merchantId: activeBan.merchantId ?? undefined,
+        details: {},
+        ip,
+      });
+      return NextResponse.json(
+        { error: "This account is banned. Contact support." },
+        { status: 403 },
+      );
+    }
+
     const existingByDiscord = await findMerchantByDiscordId(discordSession.discordId);
     if (existingByDiscord) {
       const existingStatus = resolveMerchantStatus(existingByDiscord);

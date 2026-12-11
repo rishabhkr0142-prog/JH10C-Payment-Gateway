@@ -223,7 +223,9 @@ test("All required actions map to readable labels, outcomes, and emit once from 
     { rawAction: "admin.disabled", canonicalAction: "admin.removed", expectedOutcome: "success", filePath: "app/api/admin/admins/[id]/route.ts" },
     { rawAction: "merchant.grant_access", canonicalAction: "merchant.access_granted", expectedOutcome: "success", filePath: "app/api/admin/merchants/[id]/grant-access/route.ts" },
     { rawAction: "merchant.revoke_access", canonicalAction: "merchant.access_revoked", expectedOutcome: "failure", filePath: "app/api/admin/merchants/[id]/revoke-access/route.ts" },
-    { rawAction: "merchant.delete", canonicalAction: "merchant.soft_deleted", expectedOutcome: "success", filePath: "app/api/admin/merchants/[id]/delete/route.ts" },
+    { rawAction: "merchant.deleted", canonicalAction: "merchant.deleted", expectedOutcome: "success", filePath: "lib/models/merchants.ts" },
+    { rawAction: "merchant.banned", canonicalAction: "merchant.banned", expectedOutcome: "success", filePath: "app/api/admin/merchants/[id]/ban/route.ts" },
+    { rawAction: "merchant.unbanned", canonicalAction: "merchant.unbanned", expectedOutcome: "success", filePath: "app/api/admin/merchants/[id]/unban/route.ts" },
     { rawAction: "login.succeeded", canonicalAction: "login.succeeded", expectedOutcome: "success", filePath: "app/api/auth/discord/callback/route.ts" },
     { rawAction: "login.failed", canonicalAction: "login.failed", expectedOutcome: "failure", filePath: "app/api/auth/discord/callback/route.ts" },
   ];

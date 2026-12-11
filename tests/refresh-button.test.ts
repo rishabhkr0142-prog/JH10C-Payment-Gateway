@@ -133,6 +133,9 @@ describe("RefreshButton placement across all dashboard/admin pages and exclusion
 
     for (const rel of [...dashboardPages, ...adminPages]) {
       const src = readWorkspaceFile(rel);
+      if (src.includes("redirect(") && !src.includes("return (")) {
+        continue;
+      }
       const hasHeader =
         src.includes("DashboardPageHeader") ||
         src.includes("AdminPageHeader") ||

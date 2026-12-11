@@ -19,6 +19,7 @@ import { isAdminOrSuperRole } from "@/lib/auth/roles";
 import type { Viewer } from "@/lib/auth/client";
 import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
+import { findActiveBan } from "@/lib/models/bans";
 
 /**
  * Dashboard layout.
@@ -56,6 +57,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (!merchant && !discordSession) {
     redirect("/login?next=%2Fdashboard");
   }
+
+  const activeBan =
+    discordSession && !merchant
+      ? await findActiveBan({ discordId: discordSession.discordId })
+      : null;
 
   if (merchant) {
     merchant = await syncMerchantPendingUpi(merchant);
@@ -105,9 +111,25 @@ export default async function DashboardLayout({ children }: { children: React.Re
       viewer={viewer}
       roleLabel={roleLabel}
     >
-      {merchant && merchantStatus !== "approved" ? (
+      {activeBan ? (
+        <MerchantStatusCard
+          merchant={{
+            status: "banned",
+            businessName: "",
+            email: "",
+            googleEmail: "",
+            upiId: "",
+            requestedAt: activeBan.bannedAt,
+            reviewedAt: activeBan.bannedAt,
+            reviewNote: activeBan.reason,
+          }}
+          banReason={activeBan.reason}
+          whatsappLink={settings?.whatsappLink ?? ""}
+        />
+      ) : merchant && merchantStatus !== "approved" ? (
         <MerchantStatusCard
           merchant={toMerchantView(merchant)}
+          banReason={merchant.banReason ?? null}
           whatsappLink={settings?.whatsappLink ?? ""}
         />
       ) : (

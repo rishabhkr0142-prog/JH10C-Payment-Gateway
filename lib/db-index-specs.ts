@@ -281,6 +281,32 @@ export const INDEX_SPECS: IndexSpec[] = [
     name: "admin_disabled_created",
     keys: { disabledAt: 1, createdAt: -1 },
   },
+
+  // --------------------------------------------------------------------- bans
+  {
+    collection: "bans",
+    name: "ban_identity_hash_unique",
+    keys: { identityHash: 1 },
+    unique: true,
+  },
+  {
+    collection: "bans",
+    name: "ban_merchant_created",
+    keys: { merchantId: 1, bannedAt: -1 },
+  },
+  {
+    collection: "bans",
+    name: "ban_created",
+    keys: { bannedAt: -1 },
+  },
+
+  // ----------------------------------------------------------- retiredInboxes
+  {
+    collection: "retiredInboxes",
+    name: "retired_inbox_unique",
+    keys: { inboxId: 1 },
+    unique: true,
+  },
 ];
 
 /** Idempotent: `createIndex` is a no-op when an identical index already exists,

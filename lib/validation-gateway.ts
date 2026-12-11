@@ -180,6 +180,32 @@ export function validateChangeUpi(raw: unknown): Validated<ChangeUpiInput> {
   return { ok: true, value: { newUpiId, currentPassword } };
 }
 
+export interface BanMerchantInput {
+  confirmEmail: string;
+  reason: string;
+}
+
+export function validateBanMerchant(raw: unknown): Validated<BanMerchantInput> {
+  if (typeof raw !== "object" || raw === null) {
+    return { ok: false, error: "Invalid request body." };
+  }
+  const body = raw as Record<string, unknown>;
+  const confirmEmail = normaliseEmail(body.confirmEmail);
+  const reason = String(body.reason ?? "")
+    .replace(/\r\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!confirmEmail) {
+    return { ok: false, error: "Type the merchant identifier to confirm ban." };
+  }
+  if (reason.length < 3 || reason.length > 200) {
+    return { ok: false, error: "Ban reason must be between 3 and 200 characters." };
+  }
+
+  return { ok: true, value: { confirmEmail, reason } };
+}
+
 export function validateDeleteMerchant(raw: unknown): Validated<DeleteMerchantInput> {
   if (typeof raw !== "object" || raw === null) {
     return { ok: false, error: "Invalid request body." };

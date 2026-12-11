@@ -105,9 +105,9 @@ describe("Admin UI timeout recovery, optimistic updates, and empty dialog notes"
     assert.equal(submitBlockMatch[0].includes("fetchList("), false);
     assert.equal(submitBlockMatch[0].includes("router.refresh("), false);
 
-    // Soft delete & purge notes also disable browser autocomplete
+    // Delete form also disables browser autocomplete
     assert.equal(readRepoFile("components/admin/delete-merchant-form.tsx").includes('autoComplete="off"'), true);
-    assert.equal(readRepoFile("components/admin/purge-merchant-form.tsx").includes('autoComplete="off"'), true);
+    assert.equal(managerSrc.includes('name="banConfirmIdentifier"'), true);
   });
 
   it("updates local merchant row and status counts optimistically across reactivation and tab filters", () => {
@@ -144,7 +144,7 @@ describe("Admin UI timeout recovery, optimistic updates, and empty dialog notes"
       page: 1,
       pageSize: 15,
       totalPages: 1,
-      counts: { all: 1, pending: 0, approved: 0, rejected: 0, suspended: 1, deleted: 0 },
+      counts: { all: 1, pending: 0, approved: 0, rejected: 0, suspended: 1, banned: 0, deleted: 0 },
     };
 
     const updated = { ...row, status: "approved" as const };

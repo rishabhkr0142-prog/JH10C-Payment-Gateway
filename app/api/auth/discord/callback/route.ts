@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { logEvent } from "@/lib/audit/log";
-import { getRole } from "@/lib/auth/roles";
+import { getRole, isSuperAdminId } from "@/lib/auth/roles";
+import { findActiveBan } from "@/lib/models/bans";
 import {
   OAUTH_STATE_COOKIE_NAME,
   SESSION_COOKIE_NAME,
@@ -210,6 +211,26 @@ export async function GET(request: Request) {
       });
       log.warn("auth/discord/callback", "Discord user payload missing id or username");
       return errorRedirect(request, "discord_down");
+    }
+
+    if (!isSuperAdminId(discordId)) {
+      const activeBan = await findActiveBan({ discordId });
+      if (activeBan) {
+        await logEvent({
+          actorId: discordId,
+          actorRole: "user",
+          merchantId: activeBan.merchantId,
+          action: "login.failed",
+          targetType: "session",
+          targetId: discordId,
+          outcome: "failure",
+          ip,
+          userAgent,
+          meta: { provider: "discord", reason: "banned" },
+        });
+        log.warn("auth/discord/callback", "Blocked banned Discord identity login");
+        return errorRedirect(request, "banned");
+      }
     }
 
     await upsertDiscordUser({ discordId, username, avatar });

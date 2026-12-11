@@ -16,12 +16,17 @@ import {
   formatConfirmActionButtonLabel,
   getMerchantDisplaySummary,
 } from "@/lib/admin/merchants-ui-helpers";
-import type { AdminMerchantView, MerchantStatus } from "@/lib/models/gateway-types";
+import type {
+  AdminBanView,
+  AdminMerchantView,
+  MerchantStatus,
+} from "@/lib/models/gateway-types";
 import type { AdminMerchantsQueryResult } from "@/lib/models/merchants";
 import type { AdminMerchantAction } from "@/lib/validation-gateway";
 import { cn } from "@/lib/utils";
 
 type FilterStatus = "all" | MerchantStatus;
+type ModalAction = AdminMerchantAction | "ban" | "unban";
 
 interface AuditLogEntry {
   id: string;
@@ -85,8 +90,10 @@ export function MerchantsManager({
 
   // Confirmation modal state
   const [confirmState, setConfirmState] = useState<{
-    merchant: AdminMerchantView;
-    action: AdminMerchantAction;
+    merchant?: AdminMerchantView;
+    orphanBan?: AdminBanView;
+    action: ModalAction;
+    confirmEmail: string;
     note: string;
     phase: AdminActionPhase;
     submitting: boolean;
@@ -219,10 +226,23 @@ export function MerchantsManager({
     fetchList(statusFilter, searchInput, 1);
   }
 
-  function startAction(merchant: AdminMerchantView, action: AdminMerchantAction) {
+  function startAction(merchant: AdminMerchantView, action: ModalAction) {
     setConfirmState({
       merchant,
       action,
+      confirmEmail: "",
+      note: "",
+      phase: "idle",
+      submitting: false,
+      error: null,
+    });
+  }
+
+  function startOrphanUnban(orphanBan: AdminBanView) {
+    setConfirmState({
+      orphanBan,
+      action: "unban",
+      confirmEmail: "",
       note: "",
       phase: "idle",
       submitting: false,
@@ -235,15 +255,35 @@ export function MerchantsManager({
     if (!confirmState || confirmState.submitting) return;
 
     const currentConfirm = confirmState;
-    const needsReason =
-      currentConfirm.action === "reject" || currentConfirm.action === "suspend";
     const trimmedNote = currentConfirm.note.trim();
-    if (needsReason && trimmedNote.length < 3) {
-      setConfirmState({
-        ...currentConfirm,
-        error: `Please provide a reason (at least 3 characters) to ${currentConfirm.action} this account.`,
-      });
-      return;
+
+    if (currentConfirm.action === "ban") {
+      if (!currentConfirm.merchant) return;
+      const expectedConfirm = getMerchantDisplaySummary(currentConfirm.merchant)
+        .emailLabel.trim()
+        .toLowerCase();
+      if (currentConfirm.confirmEmail.trim().toLowerCase() !== expectedConfirm) {
+        setConfirmState({
+          ...currentConfirm,
+          error: "Typed identifier does not match this merchant.",
+        });
+        return;
+      }
+      if (trimmedNote.length < 3 || trimmedNote.length > 200) {
+        setConfirmState({
+          ...currentConfirm,
+          error: "Ban reason must be between 3 and 200 characters.",
+        });
+        return;
+      }
+    } else if (currentConfirm.action === "reject" || currentConfirm.action === "suspend") {
+      if (trimmedNote.length < 3) {
+        setConfirmState({
+          ...currentConfirm,
+          error: `Please provide a reason (at least 3 characters) to ${currentConfirm.action} this account.`,
+        });
+        return;
+      }
     }
 
     const controller = new AbortController();
@@ -265,6 +305,47 @@ export function MerchantsManager({
     try {
       const doAction = async (): Promise<Response> => {
         setPhase("saving");
+        if (currentConfirm.action === "ban" && currentConfirm.merchant) {
+          return fetch(
+            `/api/admin/merchants/${encodeURIComponent(currentConfirm.merchant.id)}/ban`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                confirmEmail: currentConfirm.confirmEmail.trim(),
+                reason: trimmedNote,
+              }),
+              signal: controller.signal,
+            },
+          );
+        }
+        if (currentConfirm.action === "unban") {
+          if (currentConfirm.orphanBan) {
+            return fetch(
+              `/api/admin/merchants/${encodeURIComponent(currentConfirm.orphanBan.id)}/unban`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ isBanRecordId: true, note: trimmedNote }),
+                signal: controller.signal,
+              },
+            );
+          }
+          if (currentConfirm.merchant) {
+            return fetch(
+              `/api/admin/merchants/${encodeURIComponent(currentConfirm.merchant.id)}/unban`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ note: trimmedNote }),
+                signal: controller.signal,
+              },
+            );
+          }
+        }
+        if (!currentConfirm.merchant) {
+          throw new Error("Missing merchant target");
+        }
         if (currentConfirm.action === "approve") {
           return fetch(
             `/api/admin/merchants/${encodeURIComponent(currentConfirm.merchant.id)}/grant-access`,
@@ -300,7 +381,10 @@ export function MerchantsManager({
       };
 
       const needsStepUp =
-        currentConfirm.action === "suspend" || currentConfirm.action === "reactivate";
+        currentConfirm.action === "suspend" ||
+        currentConfirm.action === "reactivate" ||
+        currentConfirm.action === "ban" ||
+        currentConfirm.action === "unban";
       const response = needsStepUp
         ? await executeWithStepUp(doAction, {
             onPhase: (stepPhase) => {
@@ -310,12 +394,17 @@ export function MerchantsManager({
         : await doAction();
 
       const json = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
         error?: string;
-        merchant?: AdminMerchantView;
+        merchant?: AdminMerchantView | null;
         previousStatus?: MerchantStatus;
       };
 
-      if (!response.ok || !json.merchant) {
+      const actionSucceeded =
+        response.ok &&
+        (currentConfirm.action === "unban" ? json.ok !== false : Boolean(json.merchant));
+
+      if (!actionSucceeded) {
         if (json.error === "2FA_REQUIRED_SETUP" || json.error === "STEP_UP_REQUIRED") {
           setConfirmState((prev) =>
             prev
@@ -345,19 +434,43 @@ export function MerchantsManager({
         return;
       }
 
-      const updatedMerchant = json.merchant;
       setPhase("done");
-      setData((prev) =>
-        applyOptimisticMerchantUpdate(
-          prev,
-          updatedMerchant,
-          statusFilter,
-          json.previousStatus,
-        ),
-      );
-      if (drawerMerchant?.id === updatedMerchant.id) {
-        setDrawerMerchant(updatedMerchant);
-        void refreshDrawerAuditOnly(updatedMerchant.id);
+
+      if (currentConfirm.action === "unban" && currentConfirm.orphanBan && !json.merchant) {
+        const targetBanId = currentConfirm.orphanBan.id;
+        setData((prev) => ({
+          ...prev,
+          orphanBans: (prev.orphanBans ?? []).filter((b) => b.id !== targetBanId),
+          counts: {
+            ...prev.counts,
+            banned: Math.max(0, prev.counts.banned - 1),
+          },
+        }));
+        setConfirmState(null);
+        return;
+      }
+
+      if (json.merchant) {
+        const updatedMerchant = json.merchant;
+        setData((prev) => {
+          const next = applyOptimisticMerchantUpdate(
+            prev,
+            updatedMerchant,
+            statusFilter,
+            json.previousStatus,
+          );
+          return {
+            ...next,
+            orphanBans:
+              currentConfirm.action === "unban"
+                ? (prev.orphanBans ?? []).filter((b) => b.merchantId !== updatedMerchant.id)
+                : prev.orphanBans ?? [],
+          };
+        });
+        if (drawerMerchant?.id === updatedMerchant.id) {
+          setDrawerMerchant(updatedMerchant);
+          void refreshDrawerAuditOnly(updatedMerchant.id);
+        }
       }
       setConfirmState(null);
     } catch {
@@ -385,8 +498,10 @@ export function MerchantsManager({
     { key: "approved", label: "Approved", count: data.counts.approved },
     { key: "rejected", label: "Rejected", count: data.counts.rejected },
     { key: "suspended", label: "Suspended", count: data.counts.suspended },
-    { key: "deleted", label: "Deleted", count: data.counts.deleted },
+    { key: "banned", label: "Banned", count: data.counts.banned },
   ];
+
+  const orphanBans = statusFilter === "banned" ? data.orphanBans ?? [] : [];
 
   return (
     <div className="space-y-5">
@@ -442,7 +557,7 @@ export function MerchantsManager({
         </p>
       ) : null}
 
-      {data.items.length === 0 ? (
+      {data.items.length === 0 && orphanBans.length === 0 ? (
         <div className="card p-8 text-center">
           <p className="text-sm font-medium text-fg">No merchants match this filter</p>
           <p className="mt-1 text-[12.5px] text-fg-subtle">
@@ -451,8 +566,10 @@ export function MerchantsManager({
         </div>
       ) : (
         <>
-          {/* Desktop table */}
-          <div className="card hidden overflow-x-auto md:block">
+          {data.items.length > 0 ? (
+            <>
+              {/* Desktop table */}
+              <div className="card hidden overflow-x-auto md:block">
             <table className="w-full text-left text-[12.5px]">
               <thead className="border-b border-line font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
                 <tr>
@@ -514,22 +631,15 @@ export function MerchantsManager({
                         >
                           Details
                         </Button>
-                        {merchant.status === "deleted" ? (
-                          isSuperAdmin ? (
-                            <Link
-                              href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
-                              className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
-                            >
-                              Delete permanently
-                            </Link>
-                          ) : null
-                        ) : (
-                          <MerchantActionButtons
-                            merchant={merchant}
-                            isSuperAdmin={isSuperAdmin}
-                            onAction={startAction}
-                          />
-                        )}
+                        <MerchantActionButtons
+                          merchant={merchant}
+                          isSuperAdmin={isSuperAdmin}
+                          onAction={startAction}
+                        />
+                        <DeleteActionButton
+                          merchantId={merchant.id}
+                          isSuperAdmin={isSuperAdmin}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -590,27 +700,65 @@ export function MerchantsManager({
                   <Button variant="secondary" size="sm" onClick={() => openDetailDrawer(merchant)}>
                     Details
                   </Button>
-                  {merchant.status === "deleted" ? (
-                    isSuperAdmin ? (
-                      <Link
-                        href={`/admin/merchants/${encodeURIComponent(merchant.id)}/purge`}
-                        className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-danger-hover"
-                      >
-                        Delete permanently
-                      </Link>
-                    ) : null
-                  ) : (
-                    <MerchantActionButtons
-                      merchant={merchant}
-                      isSuperAdmin={isSuperAdmin}
-                      onAction={startAction}
-                    />
-                  )}
+                  <MerchantActionButtons
+                    merchant={merchant}
+                    isSuperAdmin={isSuperAdmin}
+                    onAction={startAction}
+                  />
+                  <DeleteActionButton
+                    merchantId={merchant.id}
+                    isSuperAdmin={isSuperAdmin}
+                  />
                 </div>
               </li>
               );
             })}
           </ul>
+            </>
+          ) : null}
+
+          {orphanBans.length > 0 ? (
+            <div className="card space-y-3 p-4 sm:p-5">
+              <div>
+                <h2 className="text-sm font-semibold text-fg">
+                  Banned identities from deleted merchants ({orphanBans.length})
+                </h2>
+                <p className="text-[12px] text-fg-subtle">
+                  These identities remain blocked even though their merchant records were deleted.
+                </p>
+              </div>
+              <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+                {orphanBans.map((ban) => (
+                  <li
+                    key={ban.id}
+                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone="quiet">{ban.identityType}</Badge>
+                        <span className="break-all font-mono text-[12.5px] text-fg">
+                          {ban.displayHint}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-fg-muted">Reason: {ban.reason || "—"}</p>
+                      <p className="font-mono text-[11px] text-fg-subtle">
+                        Banned {formatStamp(ban.bannedAt)}
+                      </p>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={!isSuperAdmin}
+                      title={!isSuperAdmin ? "Super admin only" : undefined}
+                      onClick={() => startOrphanUnban(ban)}
+                    >
+                      Unban
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {/* Pagination */}
           {data.totalPages > 1 ? (
@@ -780,52 +928,39 @@ export function MerchantsManager({
                 </div>
               ) : null}
 
-              {drawerMerchant.status === "deleted" ? (
-                <div className="space-y-3 rounded-xl border border-line-strong bg-surface-hover p-3.5 text-[12.5px]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
-                      Soft deleted
-                    </p>
-                    {isSuperAdmin ? (
-                      <Link
-                        href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/purge`}
-                        className="ds-btn inline-flex min-h-9 items-center bg-danger-bg px-3 text-[12px] font-medium text-white transition-colors hover:bg-danger-hover"
-                      >
-                        Delete permanently
-                      </Link>
-                    ) : null}
-                  </div>
+              {drawerMerchant.status === "banned" ? (
+                <div className="space-y-2 rounded-xl border border-line-strong bg-surface-hover p-3.5 text-[12.5px]">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-fg-subtle">
+                    Banned account
+                  </p>
                   <p className="text-fg">
-                    Deleted on {formatStamp(drawerMerchant.deletedAt)}
-                    {drawerMerchant.deletedBy ? ` by ${drawerMerchant.deletedBy}` : ""}
+                    Banned on {formatStamp(drawerMerchant.bannedAt ?? null)}
+                    {drawerMerchant.bannedBy ? ` by ${drawerMerchant.bannedBy}` : ""}
                   </p>
-                  {drawerMerchant.deleteNote ? (
-                    <p className="text-fg-muted">Reason: {drawerMerchant.deleteNote}</p>
+                  {drawerMerchant.banReason ? (
+                    <p className="text-fg-muted">Reason: {drawerMerchant.banReason}</p>
                   ) : null}
-                  <p className="text-[11.5px] text-fg-subtle">
-                    The email stays reserved until you permanently delete this merchant from the
-                    Deleted tab.
-                  </p>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">
-                    <MerchantActionButtons
-                      merchant={drawerMerchant}
-                      isSuperAdmin={isSuperAdmin}
-                      onAction={startAction}
-                    />
-                  </div>
-                  {isSuperAdmin ? (
-                    <Link
-                      href={`/admin/merchants/${encodeURIComponent(drawerMerchant.id)}/delete`}
-                      className="ds-btn inline-flex min-h-9 items-center border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-hover"
-                    >
-                      Delete merchant
-                    </Link>
+                  {drawerMerchant.banPreviousStatus ? (
+                    <p className="text-[11.5px] text-fg-subtle">
+                      Previous status: {drawerMerchant.banPreviousStatus}
+                    </p>
                   ) : null}
                 </div>
-              )}
+              ) : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <MerchantActionButtons
+                    merchant={drawerMerchant}
+                    isSuperAdmin={isSuperAdmin}
+                    onAction={startAction}
+                  />
+                </div>
+                <DeleteActionButton
+                  merchantId={drawerMerchant.id}
+                  isSuperAdmin={isSuperAdmin}
+                />
+              </div>
 
               <div className="space-y-2 border-t border-line pt-4">
                 <p className="font-mono text-[10px] uppercase tracking-[0.15em] text-fg-subtle">
@@ -884,34 +1019,72 @@ export function MerchantsManager({
               <h3 className="text-base font-semibold capitalize text-fg">
                 Confirm {confirmState.action}
               </h3>
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-fg-muted">
-                <span>Merchant:</span>
-                <strong className="font-medium text-fg">
-                  {getMerchantDisplaySummary(confirmState.merchant).emailLabel}
-                </strong>
-                {getMerchantDisplaySummary(confirmState.merchant).isGoogle ? (
-                  <Badge tone="line">Google</Badge>
-                ) : confirmState.merchant.discordUsername ? (
-                  <span>(@{confirmState.merchant.discordUsername})</span>
-                ) : null}
-              </p>
+              {confirmState.merchant ? (
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-fg-muted">
+                  <span>Merchant:</span>
+                  <strong className="font-medium text-fg">
+                    {getMerchantDisplaySummary(confirmState.merchant).emailLabel}
+                  </strong>
+                  {getMerchantDisplaySummary(confirmState.merchant).isGoogle ? (
+                    <Badge tone="line">Google</Badge>
+                  ) : confirmState.merchant.discordUsername ? (
+                    <span>(@{confirmState.merchant.discordUsername})</span>
+                  ) : null}
+                </p>
+              ) : confirmState.orphanBan ? (
+                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-fg-muted">
+                  <span>Identity:</span>
+                  <strong className="font-mono text-fg">{confirmState.orphanBan.displayHint}</strong>
+                </p>
+              ) : null}
             </div>
+
+            {confirmState.action === "ban" && confirmState.merchant ? (
+              <div>
+                <label
+                  htmlFor="ban-confirm-identifier"
+                  className="mb-1.5 block text-[12px] font-medium text-fg-muted"
+                >
+                  Type &ldquo;{getMerchantDisplaySummary(confirmState.merchant).emailLabel}&rdquo; to confirm
+                </label>
+                <input
+                  id="ban-confirm-identifier"
+                  name="banConfirmIdentifier"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={confirmState.submitting}
+                  value={confirmState.confirmEmail}
+                  onChange={(event) =>
+                    setConfirmState({
+                      ...confirmState,
+                      confirmEmail: event.target.value,
+                      error: null,
+                    })
+                  }
+                  placeholder={getMerchantDisplaySummary(confirmState.merchant).emailLabel}
+                  className={inputClass}
+                />
+              </div>
+            ) : null}
 
             <div>
               <label
                 htmlFor="moderation-note"
                 className="mb-1.5 block text-[12px] font-medium text-fg-muted"
               >
-                {confirmState.action === "reject" || confirmState.action === "suspend"
+                {confirmState.action === "reject" ||
+                confirmState.action === "suspend" ||
+                confirmState.action === "ban"
                   ? "Reason (required)"
                   : "Note (optional)"}
               </label>
               <textarea
-                key={`${confirmState.merchant.id}:${confirmState.action}`}
+                key={`${confirmState.merchant?.id ?? confirmState.orphanBan?.id ?? "ban"}:${confirmState.action}`}
                 id="moderation-note"
                 name="adminModerationNote"
                 rows={3}
-                maxLength={400}
+                maxLength={confirmState.action === "ban" ? 200 : 400}
                 autoComplete="off"
                 data-lpignore="true"
                 data-1p-ignore="true"
@@ -921,7 +1094,9 @@ export function MerchantsManager({
                   setConfirmState({ ...confirmState, note: event.target.value, error: null })
                 }
                 placeholder={
-                  confirmState.action === "reject" || confirmState.action === "suspend"
+                  confirmState.action === "reject" ||
+                  confirmState.action === "suspend" ||
+                  confirmState.action === "ban"
                     ? "Explain clearly why this action is being taken…"
                     : "Optional internal or review note…"
                 }
@@ -976,6 +1151,35 @@ function DrawerRow({ label, value, mono }: { label: string; value: string; mono?
   );
 }
 
+function DeleteActionButton({
+  merchantId,
+  isSuperAdmin,
+}: {
+  merchantId: string;
+  isSuperAdmin: boolean;
+}) {
+  if (!isSuperAdmin) {
+    return (
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled
+        title="Super admin only"
+      >
+        Delete (clear all data)
+      </Button>
+    );
+  }
+  return (
+    <Link
+      href={`/admin/merchants/${encodeURIComponent(merchantId)}/delete`}
+      className="ds-btn inline-flex min-h-9 items-center border border-line-strong bg-surface px-3 text-[12.5px] font-medium text-fg transition-colors hover:bg-surface-hover"
+    >
+      Delete (clear all data)
+    </Link>
+  );
+}
+
 function MerchantActionButtons({
   merchant,
   isSuperAdmin,
@@ -983,8 +1187,34 @@ function MerchantActionButtons({
 }: {
   merchant: AdminMerchantView;
   isSuperAdmin: boolean;
-  onAction: (merchant: AdminMerchantView, action: AdminMerchantAction) => void;
+  onAction: (merchant: AdminMerchantView, action: ModalAction) => void;
 }) {
+  if (merchant.status === "banned") {
+    return (
+      <Button
+        variant="primary"
+        size="sm"
+        disabled={!isSuperAdmin}
+        title={!isSuperAdmin ? "Super admin only" : undefined}
+        onClick={() => onAction(merchant, "unban")}
+      >
+        Unban
+      </Button>
+    );
+  }
+
+  const banButton = (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={!isSuperAdmin}
+      title={!isSuperAdmin ? "Super admin only" : undefined}
+      onClick={() => onAction(merchant, "ban")}
+    >
+      Ban
+    </Button>
+  );
+
   if (merchant.status === "pending") {
     return (
       <>
@@ -994,23 +1224,33 @@ function MerchantActionButtons({
         <Button variant="secondary" size="sm" onClick={() => onAction(merchant, "reject")}>
           Reject
         </Button>
+        {banButton}
       </>
     );
   }
   if (merchant.status === "approved") {
-    if (!isSuperAdmin) return null;
     return (
-      <Button variant="secondary" size="sm" onClick={() => onAction(merchant, "suspend")}>
-        Revoke access
-      </Button>
+      <>
+        {isSuperAdmin ? (
+          <Button variant="secondary" size="sm" onClick={() => onAction(merchant, "suspend")}>
+            Revoke access
+          </Button>
+        ) : null}
+        {banButton}
+      </>
     );
   }
-  if (merchant.status === "deleted" || !isSuperAdmin) {
+  if (merchant.status === "deleted") {
     return null;
   }
   return (
-    <Button variant="primary" size="sm" onClick={() => onAction(merchant, "reactivate")}>
-      Reactivate
-    </Button>
+    <>
+      {isSuperAdmin ? (
+        <Button variant="primary" size="sm" onClick={() => onAction(merchant, "reactivate")}>
+          Reactivate
+        </Button>
+      ) : null}
+      {banButton}
+    </>
   );
 }

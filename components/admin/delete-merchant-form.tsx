@@ -21,22 +21,25 @@ export interface DeleteMerchantSummary {
   upiId: string;
   businessName: string;
   status: string;
+  totalOrders: number;
   paidOrders: number;
-  pendingOrders: number;
-  unmatchedPayments: number;
+  paymentsCount: number;
+  reviewsCount: number;
 }
 
 const CONFIRMATION_LABELS = [
-  "I understand the merchant's API key stops working immediately.",
-  "I understand the merchant can no longer log in.",
-  "I understand this action cannot be undone.",
+  "I understand the merchant's API key, webhook secret, and forwarding inbox stop working immediately.",
+  "I understand all orders (including paid), payments, and reviews for this merchant are permanently removed.",
+  "I understand this cannot be undone, while audit logs and any active bans are preserved.",
 ] as const;
 
-const SOFT_DELETE_STEP_DEFS = [
+const FULL_DELETE_STEP_DEFS = [
   { id: "permission", label: "Checking permission" },
-  { id: "revoke", label: "Revoking API key and login" },
-  { id: "orders", label: "Expiring pending orders" },
+  { id: "revoke", label: "Revoking credentials & retiring inbox" },
   { id: "audit", label: "Saving audit log" },
+  { id: "records", label: "Clearing orders, payments & reviews" },
+  { id: "cleanup", label: "Clearing forwarding, UPI changes & rate limits" },
+  { id: "merchant", label: "Removing merchant record" },
   { id: "done", label: "Done" },
 ] as const;
 
@@ -73,7 +76,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
     setError(null);
     setSuccessMessage(null);
     setSteps(
-      SOFT_DELETE_STEP_DEFS.map((step, index) => ({
+      FULL_DELETE_STEP_DEFS.map((step, index) => ({
         id: step.id,
         label: step.label,
         status: index === 0 ? "running" : "pending",
@@ -102,7 +105,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
 
       const ok = Boolean(response.ok && data.ok);
       await replayServerSteps({
-        stepDefs: SOFT_DELETE_STEP_DEFS,
+        stepDefs: FULL_DELETE_STEP_DEFS,
         serverSteps: data.steps,
         ok,
         failedStep: data.failedStep ?? "permission",
@@ -115,14 +118,14 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
         return;
       }
 
-      setSuccessMessage("Merchant soft deleted");
+      setSuccessMessage("Merchant deleted and all data cleared");
       setTimeout(() => {
         router.replace("/admin/merchants");
         router.refresh();
       }, 1500);
     } catch {
       setSteps(
-        SOFT_DELETE_STEP_DEFS.map((step, index) => ({
+        FULL_DELETE_STEP_DEFS.map((step, index) => ({
           id: step.id,
           label: step.label,
           status: index === 0 ? "failed" : "pending",
@@ -138,35 +141,38 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
       <TwoFactorSetupNotice visible={needs2faSetup} />
       <AdminCard
         title="Merchant summary"
-        description="Soft delete revokes credentials and expires pending orders, while preserving paid orders, payments, and audit logs."
+        description="This permanently removes all data of this merchant. The person can sign up again as a new merchant."
         actions={<Badge tone="line">{merchant.status}</Badge>}
       >
         <dl className="divide-y divide-line rounded-xl border border-line bg-surface text-[13px]">
-          <SummaryRow label="Email" value={merchant.email} />
+          <SummaryRow label="Identifier" value={merchant.email} />
           <SummaryRow
             label="Discord"
             value={
               merchant.discordUsername
                 ? `@${merchant.discordUsername} (${merchant.discordId ?? "—"})`
-                : merchant.discordId || "Legacy account"
+                : merchant.discordId || "Google / OAuth"
             }
             mono
           />
-          <SummaryRow label="UPI ID" value={merchant.upiId} mono />
+          <SummaryRow label="UPI ID" value={merchant.upiId || "—"} mono />
+          <SummaryRow label="Orders (total)" value={String(merchant.totalOrders)} />
           <SummaryRow label="Paid orders" value={String(merchant.paidOrders)} />
-          <SummaryRow label="Pending orders" value={String(merchant.pendingOrders)} />
-          <SummaryRow label="Unmatched payments" value={String(merchant.unmatchedPayments)} />
+          <SummaryRow label="Payments" value={String(merchant.paymentsCount)} />
+          <SummaryRow label="Reviews" value={String(merchant.reviewsCount)} />
         </dl>
 
         <p className="mt-4 rounded-xl border border-line-strong bg-surface-hover px-3.5 py-2.5 text-[12px] leading-relaxed text-fg-muted">
-          <strong className="font-medium text-fg">Admin note:</strong> The email stays reserved
-          until you permanently delete this merchant from the Deleted tab.
+          <strong className="font-medium text-fg">Note:</strong> This permanently removes all data
+          of this merchant. The person can sign up again as a new merchant. If you want to block
+          them from signing up again, use <strong className="font-medium text-fg">Ban</strong>{" "}
+          instead (or Ban first, then Delete).
         </p>
       </AdminCard>
 
       <AdminCard
-        title="Confirm soft delete"
-        description="Complete every check below and type the exact merchant email to proceed."
+        title="Confirm delete (clear all data)"
+        description="Complete every check below and type the exact merchant identifier to proceed."
       >
         <form onSubmit={onSubmit} autoComplete="off" className="space-y-4" noValidate>
           <fieldset className="space-y-2.5" disabled={submitting || Boolean(successMessage)}>
@@ -197,7 +203,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
           >
             <input
               id="delete-confirm-email"
-              type="email"
+              type="text"
               autoComplete="off"
               spellCheck={false}
               required
@@ -209,7 +215,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
             />
           </Field>
 
-          <Field label="Deletion reason / internal note (optional)" htmlFor="delete-note">
+          <Field label="Note (optional)" htmlFor="delete-note">
             <textarea
               id="delete-note"
               name="adminDeleteNote"
@@ -221,7 +227,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
               disabled={submitting || Boolean(successMessage)}
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Optional reason recorded in auditLogs…"
+              placeholder="Optional note recorded in auditLogs…"
               className={textareaClass}
             />
           </Field>
@@ -243,7 +249,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
                 Cancel
               </Link>
               <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
-                Delete merchant
+                Delete (clear all data)
               </Button>
             </div>
           ) : (

@@ -16,6 +16,8 @@ export type AdminPermission =
   | "merchant.list"
   | "merchant.grant"
   | "merchant.revoke"
+  | "merchant.ban"
+  | "merchant.unban"
   | "merchant.delete"
   | "merchant.purge"
   | "orders.read"
@@ -170,6 +172,10 @@ export function toSafeAdminMerchantView(
     deletedAt: document.deletedAt ?? null,
     deletedBy: document.deletedBy ?? null,
     deleteNote: document.deleteNote ?? "",
+    bannedAt: document.bannedAt ?? null,
+    bannedBy: document.bannedBy ?? null,
+    banReason: document.banReason ?? "",
+    banPreviousStatus: document.banPreviousStatus ?? null,
     mode: document.mode,
     hasApiKey: Boolean(document.apiKeyPrefix || document.apiKeyHash),
     hasInbox: Boolean(document.inboxId),

@@ -25,6 +25,7 @@ export const MERCHANT_STATUSES = [
   "approved",
   "rejected",
   "suspended",
+  "banned",
   "deleted",
 ] as const;
 export type MerchantStatus = (typeof MERCHANT_STATUSES)[number];
@@ -114,6 +115,10 @@ export interface MerchantDocument {
   deletedAt?: string | null;
   deletedBy?: string | null;
   deleteNote?: string;
+  bannedAt?: string | null;
+  bannedBy?: string | null;
+  banReason?: string;
+  banPreviousStatus?: MerchantStatus | null;
   /** Local part of the forwarding address, e.g. `m_ab12cd34` (assigned on approval). */
   inboxId: string | null;
   /** First 12 characters of the API key, safe to show in the dashboard (empty until approved). */
@@ -204,12 +209,46 @@ export interface AdminMerchantView {
   deletedAt: string | null;
   deletedBy: string | null;
   deleteNote: string;
+  bannedAt?: string | null;
+  bannedBy?: string | null;
+  banReason?: string;
+  banPreviousStatus?: MerchantStatus | null;
   mode: "test" | "live";
   hasApiKey: boolean;
   hasInbox: boolean;
   forwardingVerified: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export const BAN_IDENTITY_TYPES = ["discord", "google", "email"] as const;
+export type BanIdentityType = (typeof BAN_IDENTITY_TYPES)[number];
+
+export interface BanDocument {
+  identityType: BanIdentityType;
+  identityHash: string;
+  displayHint: string;
+  reason: string;
+  bannedBy: string;
+  bannedAt: string;
+  merchantId: string | null;
+  previousStatus: MerchantStatus | null;
+}
+
+export interface AdminBanView {
+  id: string;
+  identityType: BanIdentityType;
+  displayHint: string;
+  reason: string;
+  bannedBy: string;
+  bannedAt: string;
+  merchantId: string | null;
+  previousStatus: MerchantStatus | null;
+}
+
+export interface RetiredInboxDocument {
+  inboxId: string;
+  retiredAt: string;
 }
 
 export const SYSTEM_ROLES = ["super_admin", "admin", "merchant"] as const;

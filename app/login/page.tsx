@@ -76,6 +76,10 @@ const ERROR_MESSAGES: Record<string, { title: string; detail: string }> = {
     title: "This account does not have admin access.",
     detail: "You are signed in as a standard member. Open your dashboard or switch accounts.",
   },
+  banned: {
+    title: "This account is banned.",
+    detail: "This account is banned. Contact support.",
+  },
 };
 
 function resolveLoginError(params: { error?: string; google?: string }) {
@@ -108,12 +112,12 @@ export default async function LoginPage({
     if (discordSession.role === "admin") {
       redirect(safeNext ?? "/admin");
     }
-    if (params.error !== "forbidden") {
+    if (params.error !== "forbidden" && params.error !== "banned") {
       redirect(safeNext && !safeNext.startsWith("/admin") ? safeNext : "/dashboard");
     }
   }
 
-  if (merchantSession && params.error !== "forbidden") {
+  if (merchantSession && params.error !== "forbidden" && params.error !== "banned") {
     const merchant = await findMerchantById(merchantSession.merchantId);
     if (merchant && isSessionVersionValid(merchant, merchantSession.sv)) {
       redirect(safeNext && !safeNext.startsWith("/admin") ? safeNext : "/dashboard");

@@ -92,9 +92,11 @@ export async function requireApiKey(request: Request): Promise<ApiKeyResult> {
         response: NextResponse.json(
           {
             error:
-              status === "suspended"
-                ? "Merchant account is suspended."
-                : "Merchant account is not approved.",
+              status === "banned"
+                ? "Merchant account is banned."
+                : status === "suspended"
+                  ? "Merchant account is suspended."
+                  : "Merchant account is not approved.",
           },
           { status: 403 },
         ),
@@ -150,14 +152,37 @@ export async function requireMerchantCookie(request: Request): Promise<CookieRes
   let merchant: MerchantDocumentWithId | null = null;
   if (merchantSession) {
     const candidate = await findMerchantById(merchantSession.merchantId);
-    if (candidate && isSessionVersionValid(candidate, merchantSession.sv)) {
-      merchant = candidate;
+    if (candidate) {
+      if (resolveMerchantStatus(candidate) === "banned") {
+        return {
+          ok: false,
+          response: NextResponse.json(
+            { error: "Merchant account is banned." },
+            { status: 403 },
+          ),
+        };
+      }
+      if (isSessionVersionValid(candidate, merchantSession.sv)) {
+        merchant = candidate;
+      }
     }
   }
   if (!merchant && discordSession) {
     const byDiscord = await findMerchantByDiscordId(discordSession.discordId);
-    if (byDiscord && resolveMerchantStatus(byDiscord) !== "deleted") {
-      merchant = byDiscord;
+    if (byDiscord) {
+      const discordStatus = resolveMerchantStatus(byDiscord);
+      if (discordStatus === "banned") {
+        return {
+          ok: false,
+          response: NextResponse.json(
+            { error: "Merchant account is banned." },
+            { status: 403 },
+          ),
+        };
+      }
+      if (discordStatus !== "deleted") {
+        merchant = byDiscord;
+      }
     }
   }
 
@@ -216,9 +241,11 @@ export async function guardMerchantMutation(request: Request): Promise<CookieRes
       response: NextResponse.json(
         {
           error:
-            status === "suspended"
-              ? "Your merchant account is suspended."
-              : "Your merchant account is not approved yet.",
+            status === "banned"
+              ? "Merchant account is banned."
+              : status === "suspended"
+                ? "Your merchant account is suspended."
+                : "Your merchant account is not approved yet.",
         },
         { status: 403 },
       ),

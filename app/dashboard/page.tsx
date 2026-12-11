@@ -22,6 +22,7 @@ import {
   syncMerchantPendingUpi,
   toMerchantView,
 } from "@/lib/models/merchants";
+import { findActiveBan } from "@/lib/models/bans";
 import { getAuthSession } from "@/lib/auth/guard";
 import { BRAND } from "@/lib/brand";
 import { getSiteSettings } from "@/lib/data";
@@ -79,6 +80,26 @@ export default async function DashboardPage() {
   if (!merchant) {
     if (!discordSession) {
       redirect("/login?next=%2Fdashboard");
+    }
+
+    const activeBan = await findActiveBan({ discordId: discordSession.discordId });
+    if (activeBan) {
+      return (
+        <MerchantStatusCard
+          merchant={{
+            status: "banned",
+            businessName: "",
+            email: "",
+            googleEmail: "",
+            upiId: "",
+            requestedAt: activeBan.bannedAt,
+            reviewedAt: activeBan.bannedAt,
+            reviewNote: activeBan.reason,
+          }}
+          banReason={activeBan.reason}
+          whatsappLink={settings?.whatsappLink ?? ""}
+        />
+      );
     }
 
     const avatarUrl = discordAvatarUrl(discordSession.discordId, discordSession.avatar);

@@ -160,7 +160,17 @@ export async function POST(request: Request) {
     }
 
     const merchant = await findMerchantByInboxId(parsedRecipient.localPart);
-    if (!merchant || resolveMerchantStatus(merchant) !== "approved") {
+    if (!merchant) {
+      return NextResponse.json({ ok: true, outcome: "dropped" }, { headers: NO_STORE_HEADERS });
+    }
+    const merchantStatus = resolveMerchantStatus(merchant);
+    if (merchantStatus === "banned") {
+      return NextResponse.json(
+        { error: "Merchant account is banned." },
+        { status: 403, headers: NO_STORE_HEADERS },
+      );
+    }
+    if (merchantStatus !== "approved") {
       return NextResponse.json({ ok: true, outcome: "dropped" }, { headers: NO_STORE_HEADERS });
     }
 

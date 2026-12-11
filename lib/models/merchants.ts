@@ -14,9 +14,19 @@ import { auditLogsCollection, writeAudit } from "@/lib/models/audit";
 import {
   AUDIT_RETENTION_SECONDS,
   maskIp,
+  sanitizeActorId,
   sanitizeAuditMeta,
 } from "@/lib/audit/log-core";
-import { toSafeAdminMerchantView } from "@/lib/auth/role-core";
+import { toSafeAdminMerchantView, isSuperAdminId } from "@/lib/auth/role-core";
+import {
+  BannedIdentityError,
+  buildBanHashList,
+  findActiveBan,
+  insertBanEntries,
+  listActiveBans,
+  removeBanEntryById,
+  removeBansForMerchant,
+} from "@/lib/models/bans";
 import { normalizeStoredOrigins } from "@/lib/checkout/allowed-origins";
 import {
   BRANDING_COOLDOWN_MS,
@@ -29,13 +39,17 @@ import { recordUpiChange, upiChangesCollection } from "@/lib/models/upi-changes"
 import { expirePendingOrdersForMerchant, ordersCollection } from "@/lib/models/orders";
 import { paymentsCollection } from "@/lib/models/payments";
 import {
+  createOrderKeyMerchant,
+  inboundIngestionKeyMerchant,
   passwordChangeKeyMerchant,
   reviewKeyMerchant,
+  rotateForwardingKeyMerchant,
   signupKeyDiscord,
   signupKeyEmail,
   upiChangeKeyMerchant,
 } from "@/lib/rate-limit-policy";
 import type {
+  AdminBanView,
   AdminMerchantView,
   ForwardingConfirmation,
   MerchantCheckoutBranding,
@@ -43,6 +57,7 @@ import type {
   MerchantInboundStats,
   MerchantStatus,
   MerchantView,
+  RetiredInboxDocument,
 } from "@/lib/models/gateway-types";
 
 /**
@@ -114,7 +129,8 @@ export function isSessionVersionValid(
   document: Pick<MerchantDocument, "status" | "sessionVersion">,
   sessionVersionFromCookie: number | undefined,
 ): boolean {
-  if (resolveMerchantStatus(document) === "deleted") return false;
+  const status = resolveMerchantStatus(document);
+  if (status === "deleted" || status === "banned") return false;
   return (sessionVersionFromCookie ?? 1) === (document.sessionVersion ?? 1);
 }
 
@@ -308,6 +324,14 @@ export async function insertGooglePendingMerchant(input: {
   googleEmail: string;
   displayName: string;
 }): Promise<MerchantDocumentWithId> {
+  const banned = await findActiveBan({
+    googleSub: input.googleSub,
+    email: input.googleEmail,
+  });
+  if (banned) {
+    throw new BannedIdentityError(banned.reason);
+  }
+
   const collection = await merchantsCollection();
   const now = new Date().toISOString();
   const safeName =
@@ -753,11 +777,13 @@ export interface MerchantStatusCounts {
   approved: number;
   rejected: number;
   suspended: number;
+  banned: number;
   deleted: number;
 }
 
 export interface AdminMerchantsQueryResult {
   items: AdminMerchantView[];
+  orphanBans: AdminBanView[];
   total: number;
   page: number;
   pageSize: number;
@@ -784,8 +810,8 @@ export async function queryAdminMerchants(options: {
   if (options.status && options.status !== "all") {
     filter.status = options.status;
   } else {
-    // Active view removes soft-deleted records; the Deleted tab shows them explicitly.
-    filter.status = { $ne: "deleted" };
+    // Active view excludes deleted and banned records; dedicated Banned tab shows banned ones.
+    filter.status = { $nin: ["deleted", "banned"] };
   }
 
   const trimmedSearch = (options.search ?? "").trim();
@@ -801,7 +827,7 @@ export async function queryAdminMerchants(options: {
     ];
   }
 
-  const [total, rawCounts, pageOneDocs] = await Promise.all([
+  const [total, rawCounts, pageOneDocs, activeBansList] = await Promise.all([
     collection.countDocuments(filter),
     collection
       .aggregate<{ _id: string | null; count: number }>([
@@ -815,6 +841,9 @@ export async function queryAdminMerchants(options: {
           .limit(pageSize)
           .toArray()
       : Promise.resolve(null),
+    options.status === "banned" || !options.status || options.status === "all"
+      ? listActiveBans(100)
+      : Promise.resolve([] as AdminBanView[]),
   ]);
 
   const counts: MerchantStatusCounts = {
@@ -823,12 +852,17 @@ export async function queryAdminMerchants(options: {
     approved: 0,
     rejected: 0,
     suspended: 0,
+    banned: 0,
     deleted: 0,
   };
 
   for (const bucket of rawCounts) {
     if (bucket._id === "deleted") {
       counts.deleted += bucket.count;
+      continue;
+    }
+    if (bucket._id === "banned") {
+      counts.banned += bucket.count;
       continue;
     }
     counts.all += bucket.count;
@@ -851,8 +885,41 @@ export async function queryAdminMerchants(options: {
           .limit(pageSize)
           .toArray();
 
+  // Orphan bans belong to deleted merchants whose identities stay blocked.
+  const existingMerchantIds = new Set(documents.map((d) => d._id.toString()));
+  let orphanBans: AdminBanView[] = [];
+  if (activeBansList.length > 0) {
+    const candidateIds = activeBansList
+      .map((b) => b.merchantId)
+      .filter((id): id is string => Boolean(id && !existingMerchantIds.has(id)));
+    let presentIdSet = new Set<string>();
+    if (candidateIds.length > 0) {
+      const { ObjectId } = await import("mongodb");
+      const validIds = candidateIds.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+      if (validIds.length > 0) {
+        const present = await collection.find({ _id: { $in: validIds } }, { projection: { _id: 1 } }).toArray();
+        presentIdSet = new Set(present.map((p) => p._id.toString()));
+      }
+    }
+    const rawOrphans = activeBansList.filter(
+      (b) => !b.merchantId || !presentIdSet.has(b.merchantId),
+    );
+    // Deduplicate orphan bans targeting the same deleted merchantId or stand-alone entry.
+    const seenOrphanKey = new Set<string>();
+    const filteredOrphans: AdminBanView[] = [];
+    for (const ban of rawOrphans) {
+      const key = ban.merchantId ? `m:${ban.merchantId}` : `b:${ban.id}`;
+      if (seenOrphanKey.has(key)) continue;
+      seenOrphanKey.add(key);
+      filteredOrphans.push(ban);
+    }
+    counts.banned += filteredOrphans.length;
+    orphanBans = options.status === "banned" ? filteredOrphans : [];
+  }
+
   return {
     items: documents.map(toAdminMerchantView),
+    orphanBans,
     total,
     page,
     pageSize,
@@ -1114,6 +1181,519 @@ export async function cancelPendingUpiChange(
  * Soft-deletes a merchant account while keeping orders, payments, and audit logs
  * intact. Revokes API keys, webhook secrets, active sessions, and pending order locks.
  */
+export type DeleteStepId = "permission" | "revoke" | "audit" | "records" | "cleanup" | "merchant" | "done";
+
+export interface DeleteRemovedCounts {
+  orders: number;
+  payments: number;
+  reviews: number;
+  rateLimits: number;
+  upiChanges: number;
+  forwardingVerifications: number;
+}
+
+export type DeleteMerchantCompleteResult =
+  | {
+      ok: true;
+      removedCounts: DeleteRemovedCounts;
+    }
+  | {
+      ok: false;
+      code: "NOT_FOUND" | "FORBIDDEN_SUPER_ADMIN" | "AUDIT_FAILED" | "DELETE_FAILED";
+      failedStep: DeleteStepId;
+      message: string;
+    };
+
+/**
+ * Full-clear merchant deletion:
+ * 1. Guards against deleting a `super_admin` Discord identity.
+ * 2. Immediately revokes API key hash, webhook secret, sealed key, and bumps `sessionVersion`.
+ * 3. Retires any assigned `inboxId` in `retiredInboxes` so the address stops receiving mail and cannot be reassigned.
+ * 4. Writes ONE `merchant.deleted` audit event BEFORE removing records (`auditLogs` is never deleted).
+ * 5. Permanently deletes ALL orders (including paid), payments (matched & unmatched), reviews,
+ *    UPI change requests, forwarding verification tokens, and rate-limit keys, plus the merchant doc.
+ * 6. Preserves any existing `bans` entries so banned identities remain blocked from re-signup.
+ */
+export async function deleteMerchantCompletely(
+  merchantId: string,
+  options: {
+    adminDiscordId: string;
+    adminUsername?: string;
+    note: string;
+    ip: string;
+  },
+): Promise<DeleteMerchantCompleteResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      failedStep: "permission",
+      message: "Merchant not found.",
+    };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      failedStep: "permission",
+      message: "Merchant not found.",
+    };
+  }
+
+  if (isSuperAdminId(current.discordId)) {
+    return {
+      ok: false,
+      code: "FORBIDDEN_SUPER_ADMIN",
+      failedStep: "permission",
+      message: "Super admin identities cannot be deleted.",
+    };
+  }
+
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const [merchants, orders, payments, auditLogs, upiChanges] = await Promise.all([
+    merchantsCollection(),
+    ordersCollection(),
+    paymentsCollection(),
+    auditLogsCollection(),
+    upiChangesCollection(),
+  ]);
+  const reviews = db.collection(COLLECTIONS.reviews);
+  const rateLimits = db.collection(COLLECTIONS.rateLimits);
+  const forwardingVerifications = db.collection(COLLECTIONS.forwardingVerifications);
+  const retiredInboxes = db.collection<RetiredInboxDocument>(COLLECTIONS.retiredInboxes);
+
+  // Step 1: Revoke credentials + sessions immediately so partial failures never leave the merchant usable.
+  try {
+    await merchants.updateOne(
+      { _id: current._id },
+      {
+        $set: {
+          status: "deleted",
+          deletedAt: now,
+          deletedBy: options.adminDiscordId,
+          apiKeyHash: null,
+          apiKeyPrefix: "",
+          webhookSecret: "",
+          initialApiKeySealed: null,
+          pendingUpiChange: null,
+          updatedAt: now,
+        },
+        $inc: { sessionVersion: 1 },
+      },
+    );
+    await expirePendingOrdersForMerchant(merchantId);
+    if (current.inboxId) {
+      await retiredInboxes.updateOne(
+        { inboxId: current.inboxId },
+        { $setOnInsert: { inboxId: current.inboxId, retiredAt: now } },
+        { upsert: true },
+      );
+    }
+  } catch (error) {
+    console.error("[deleteMerchantCompletely] Failed revoking credentials:", error);
+    return {
+      ok: false,
+      code: "DELETE_FAILED",
+      failedStep: "revoke",
+      message: "Could not revoke merchant credentials.",
+    };
+  }
+
+  const summary = await getMerchantPurgeSummaryCounts(merchantId);
+  const totalOrdersCount = summary.paidOrders + summary.nonPaidOrders;
+  const totalPaymentsCount = summary.claimedPayments + summary.unmatchedPayments;
+
+  // Step 2: Write ONE `merchant.deleted` audit event BEFORE deleting data; auditLogs itself is never removed.
+  try {
+    const nowDate = new Date();
+    const nowIso = nowDate.toISOString();
+    const safeMeta = sanitizeAuditMeta({
+      orders: totalOrdersCount,
+      payments: totalPaymentsCount,
+      reviews: summary.reviewsCount,
+    });
+    await auditLogs.insertOne({
+      actor: options.adminDiscordId,
+      actorId: options.adminDiscordId,
+      actorRole: "super_admin",
+      role: "super_admin",
+      action: "merchant.deleted",
+      targetType: "merchant",
+      targetId: merchantId,
+      merchantId,
+      outcome: "success",
+      meta: safeMeta,
+      details: {
+        ...safeMeta,
+        note: sanitizeActorId(options.note),
+      },
+      ip: maskIp(options.ip),
+      ipMasked: maskIp(options.ip),
+      time: nowIso,
+      createdAt: nowIso,
+      expiresAt: new Date(nowDate.getTime() + AUDIT_RETENTION_SECONDS * 1000),
+    });
+  } catch (error) {
+    console.error("[deleteMerchantCompletely] Failed writing audit log:", error);
+    return {
+      ok: false,
+      code: "AUDIT_FAILED",
+      failedStep: "audit",
+      message: "Could not write audit log before clearing merchant data.",
+    };
+  }
+
+  // Step 3: Remove ALL orders (including paid), ALL payments, UPI changes, and forwarding verifications.
+  let deletedOrdersCount = 0;
+  let deletedPaymentsCount = 0;
+  let deletedUpiChangesCount = 0;
+  let deletedForwardingCount = 0;
+  try {
+    const [ordersRes, paymentsRes, upiRes, fvRes] = await Promise.all([
+      orders.deleteMany({ merchantId }),
+      payments.deleteMany({ merchantId }),
+      upiChanges.deleteMany({ merchantId }),
+      forwardingVerifications.deleteMany({ merchantId }),
+    ]);
+    deletedOrdersCount = ordersRes.deletedCount;
+    deletedPaymentsCount = paymentsRes.deletedCount;
+    deletedUpiChangesCount = upiRes.deletedCount;
+    deletedForwardingCount = fvRes.deletedCount;
+  } catch (error) {
+    console.error("[deleteMerchantCompletely] Failed removing records:", error);
+    return {
+      ok: false,
+      code: "DELETE_FAILED",
+      failedStep: "records",
+      message: "Failed while removing orders, payments, and verification records.",
+    };
+  }
+
+  // Step 4: Remove reviews & rate-limit keys cleanly (while preserving `bans`!).
+  const rateLimitKeys = [
+    signupKeyEmail(current.email),
+    passwordChangeKeyMerchant(merchantId),
+    upiChangeKeyMerchant(merchantId),
+    reviewKeyMerchant(merchantId),
+    rotateForwardingKeyMerchant(merchantId),
+    createOrderKeyMerchant(merchantId),
+    inboundIngestionKeyMerchant(merchantId),
+    `${inboundIngestionKeyMerchant(merchantId)}:hard`,
+  ];
+  if (current.discordId) {
+    rateLimitKeys.push(signupKeyDiscord(current.discordId));
+    rateLimitKeys.push(`signup:${current.discordId}`);
+  }
+
+  let deletedReviewsCount = 0;
+  let deletedRateLimitsCount = 0;
+  try {
+    const [reviewsRes, rateLimitsRes] = await Promise.all([
+      reviews.deleteMany({ merchantId }),
+      rateLimits.deleteMany({ key: { $in: rateLimitKeys } }),
+    ]);
+    deletedReviewsCount = reviewsRes.deletedCount;
+    deletedRateLimitsCount = rateLimitsRes.deletedCount;
+  } catch (error) {
+    console.error("[deleteMerchantCompletely] Failed cleanup:", error);
+    return {
+      ok: false,
+      code: "DELETE_FAILED",
+      failedStep: "cleanup",
+      message: "Failed while clearing reviews and rate-limit keys.",
+    };
+  }
+
+  // Step 5: Remove the merchant document so unique email/discordId/googleSub become free.
+  try {
+    await merchants.deleteOne({ _id: current._id });
+  } catch (error) {
+    console.error("[deleteMerchantCompletely] Failed deleting merchant doc:", error);
+    return {
+      ok: false,
+      code: "DELETE_FAILED",
+      failedStep: "merchant",
+      message: "Failed while removing the merchant record.",
+    };
+  }
+
+  return {
+    ok: true,
+    removedCounts: {
+      orders: deletedOrdersCount,
+      payments: deletedPaymentsCount,
+      reviews: deletedReviewsCount,
+      rateLimits: deletedRateLimitsCount,
+      upiChanges: deletedUpiChangesCount,
+      forwardingVerifications: deletedForwardingCount,
+    },
+  };
+}
+
+export type BanMerchantResult =
+  | {
+      ok: true;
+      merchant: AdminMerchantView;
+      previousStatus: MerchantStatus;
+      identityTypesCount: number;
+      expiredOrders: number;
+    }
+  | {
+      ok: false;
+      code: "NOT_FOUND" | "FORBIDDEN_SUPER_ADMIN" | "INVALID_TRANSITION";
+      message: string;
+    };
+
+export async function banMerchantAccount(
+  merchantId: string,
+  options: { adminDiscordId: string; reason: string },
+): Promise<BanMerchantResult> {
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  if (isSuperAdminId(current.discordId)) {
+    return {
+      ok: false,
+      code: "FORBIDDEN_SUPER_ADMIN",
+      message: "Super admin identities cannot be banned.",
+    };
+  }
+
+  const previousStatus = resolveMerchantStatus(current);
+  if (previousStatus === "banned" || previousStatus === "deleted") {
+    return {
+      ok: false,
+      code: "INVALID_TRANSITION",
+      message: `Merchant cannot be banned from ${previousStatus} status.`,
+    };
+  }
+
+  const cleanReason = options.reason.trim().slice(0, 200);
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: current._id, status: previousStatus },
+    {
+      $set: {
+        status: "banned",
+        banPreviousStatus: previousStatus,
+        bannedAt: now,
+        bannedBy: options.adminDiscordId,
+        banReason: cleanReason,
+        updatedAt: now,
+      },
+      $inc: { sessionVersion: 1 },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  if (!updated) {
+    return {
+      ok: false,
+      code: "INVALID_TRANSITION",
+      message: "Merchant status changed concurrently. Reload and try again.",
+    };
+  }
+
+  const identities: Array<{
+    identityType: "discord" | "google" | "email";
+    rawValue: string;
+    readableLabel?: string | null;
+  }> = [];
+
+  if (current.discordId) {
+    identities.push({
+      identityType: "discord",
+      rawValue: current.discordId,
+      readableLabel: current.discordUsername || null,
+    });
+  }
+  if (current.googleSub) {
+    identities.push({
+      identityType: "google",
+      rawValue: current.googleSub,
+      readableLabel: current.googleEmail ?? null,
+    });
+  }
+  if (current.email && !isSyntheticOAuthEmail(current.email)) {
+    identities.push({
+      identityType: "email",
+      rawValue: current.email,
+      readableLabel: current.email,
+    });
+  }
+
+  const [identityTypesCount, expiredOrders] = await Promise.all([
+    insertBanEntries({
+      merchantId,
+      previousStatus,
+      reason: cleanReason,
+      bannedBy: options.adminDiscordId,
+      bannedAt: now,
+      identities,
+    }),
+    expirePendingOrdersForMerchant(merchantId),
+  ]);
+
+  return {
+    ok: true,
+    merchant: toAdminMerchantView(updated),
+    previousStatus,
+    identityTypesCount,
+    expiredOrders,
+  };
+}
+
+export type UnbanMerchantResult =
+  | {
+      ok: true;
+      merchant: AdminMerchantView | null;
+      previousStatus: MerchantStatus | null;
+      restoredStatus: MerchantStatus | null;
+      removedBans: number;
+    }
+  | {
+      ok: false;
+      code: "NOT_FOUND" | "NOT_BANNED";
+      message: string;
+    };
+
+export async function unbanMerchantAccount(
+  merchantIdOrBanId: string,
+  options?: { isBanRecordId?: boolean },
+): Promise<UnbanMerchantResult> {
+  if (options?.isBanRecordId) {
+    const removed = await removeBanEntryById(merchantIdOrBanId);
+    if (!removed.ok) {
+      return { ok: false, code: "NOT_FOUND", message: "Ban record not found." };
+    }
+    if (removed.merchantId) {
+      const maybeMerchant = await findMerchantById(removed.merchantId);
+      if (maybeMerchant && resolveMerchantStatus(maybeMerchant) === "banned") {
+        const restored = await restoreBannedMerchantDoc(maybeMerchant);
+        return {
+          ok: true,
+          merchant: restored.merchant,
+          previousStatus: "banned",
+          restoredStatus: restored.restoredStatus,
+          removedBans: removed.removedCount,
+        };
+      }
+    }
+    return {
+      ok: true,
+      merchant: null,
+      previousStatus: "banned",
+      restoredStatus: null,
+      removedBans: removed.removedCount,
+    };
+  }
+
+  const { ObjectId } = await import("mongodb");
+  if (!ObjectId.isValid(merchantIdOrBanId)) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const current = await findMerchantById(merchantIdOrBanId);
+  if (!current) {
+    // Check if an orphan ban record matches this deleted merchantId.
+    const removedCount = await removeBansForMerchant(merchantIdOrBanId);
+    if (removedCount > 0) {
+      return {
+        ok: true,
+        merchant: null,
+        previousStatus: "banned",
+        restoredStatus: null,
+        removedBans: removedCount,
+      };
+    }
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+
+  const hashes = buildBanHashList({
+    discordId: current.discordId,
+    googleSub: current.googleSub,
+    email: current.email,
+  });
+  const removedBans = await removeBansForMerchant(merchantIdOrBanId, hashes);
+
+  if (resolveMerchantStatus(current) !== "banned") {
+    if (removedBans === 0) {
+      return { ok: false, code: "NOT_BANNED", message: "Merchant is not currently banned." };
+    }
+    return {
+      ok: true,
+      merchant: toAdminMerchantView(current),
+      previousStatus: resolveMerchantStatus(current),
+      restoredStatus: resolveMerchantStatus(current),
+      removedBans,
+    };
+  }
+
+  const restored = await restoreBannedMerchantDoc(current);
+  return {
+    ok: true,
+    merchant: restored.merchant,
+    previousStatus: "banned",
+    restoredStatus: restored.restoredStatus,
+    removedBans,
+  };
+}
+
+async function restoreBannedMerchantDoc(current: MerchantDocumentWithId): Promise<{
+  merchant: AdminMerchantView;
+  restoredStatus: MerchantStatus;
+}> {
+  const prev = current.banPreviousStatus;
+  const restoredStatus: MerchantStatus =
+    prev === "pending" || prev === "approved" || prev === "rejected" || prev === "suspended"
+      ? prev
+      : "suspended";
+
+  const now = new Date().toISOString();
+  const collection = await merchantsCollection();
+  const updated = await collection.findOneAndUpdate(
+    { _id: current._id, status: "banned" },
+    {
+      $set: {
+        status: restoredStatus,
+        bannedAt: null,
+        bannedBy: null,
+        banReason: "",
+        banPreviousStatus: null,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after", includeResultMetadata: false },
+  );
+
+  const doc = (updated ?? {
+    ...current,
+    status: restoredStatus,
+    bannedAt: null,
+    bannedBy: null,
+    banReason: "",
+    banPreviousStatus: null,
+    updatedAt: now,
+  }) as MerchantDocumentWithId;
+
+  return {
+    merchant: toAdminMerchantView(doc),
+    restoredStatus,
+  };
+}
+
 export async function softDeleteMerchantAccount(
   merchantId: string,
   options: { adminDiscordId: string; note?: string },
@@ -1567,11 +2147,14 @@ export async function updateMerchantCheckoutBrandingAtomic(options: {
   };
 }
 
-/** Used by the signup retry loop when an inboxId collides. */
+/** Checks BOTH active `merchants` and `retiredInboxes` so deleted inboxes are never reassigned. */
 export async function inboxIdExists(inboxId: string): Promise<boolean> {
-  const collection = await merchantsCollection();
-  const count = await collection.countDocuments({ inboxId }, { limit: 1 });
-  return count > 0;
+  const [collection, db] = await Promise.all([merchantsCollection(), getDb()]);
+  const [merchantCount, retiredCount] = await Promise.all([
+    collection.countDocuments({ inboxId }, { limit: 1 }),
+    db.collection<RetiredInboxDocument>(COLLECTIONS.retiredInboxes).countDocuments({ inboxId }, { limit: 1 }),
+  ]);
+  return merchantCount > 0 || retiredCount > 0;
 }
 
 function isDuplicateInboxError(error: unknown): boolean {

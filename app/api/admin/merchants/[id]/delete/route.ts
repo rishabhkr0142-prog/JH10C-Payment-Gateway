@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
-import { NO_STORE_HEADERS, formatSafeAdminMerchantEmail, requireSuperAdminStepUp } from "@/lib/auth/roles";
-import { log, publicError } from "@/lib/logging";
-import { writeAuditNonBlocking } from "@/lib/models/audit";
 import {
+  NO_STORE_HEADERS,
+  formatSafeAdminMerchantEmail,
+  isSuperAdminId,
+  requireSuperAdminStepUp,
+} from "@/lib/auth/roles";
+import { log, publicError } from "@/lib/logging";
+import {
+  deleteMerchantCompletely,
   findMerchantById,
-  softDeleteMerchantAccount,
+  type DeleteStepId,
 } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
 import { revalidatePublicSite } from "@/lib/revalidate";
 import { validateDeleteMerchant } from "@/lib/validation-gateway";
-
-export type SoftDeleteStepId = "permission" | "revoke" | "orders" | "audit" | "done";
 
 export interface WorkflowStepResult {
   id: string;
@@ -18,15 +21,17 @@ export interface WorkflowStepResult {
   status: "pending" | "running" | "done" | "failed";
 }
 
-const STEP_DEFS: ReadonlyArray<{ id: SoftDeleteStepId; label: string }> = [
+const STEP_DEFS: ReadonlyArray<{ id: DeleteStepId; label: string }> = [
   { id: "permission", label: "Checking permission" },
-  { id: "revoke", label: "Revoking API key and login" },
-  { id: "orders", label: "Expiring pending orders" },
+  { id: "revoke", label: "Revoking credentials & retiring inbox" },
   { id: "audit", label: "Saving audit log" },
+  { id: "records", label: "Clearing orders, payments & reviews" },
+  { id: "cleanup", label: "Clearing forwarding, UPI changes & rate limits" },
+  { id: "merchant", label: "Removing merchant record" },
   { id: "done", label: "Done" },
 ];
 
-function buildSteps(failedAt?: SoftDeleteStepId): WorkflowStepResult[] {
+function buildSteps(failedAt?: DeleteStepId): WorkflowStepResult[] {
   if (!failedAt) {
     return STEP_DEFS.map((step) => ({ ...step, status: "done" }));
   }
@@ -36,6 +41,17 @@ function buildSteps(failedAt?: SoftDeleteStepId): WorkflowStepResult[] {
     status: index < failIndex ? "done" : index === failIndex ? "failed" : "pending",
   }));
 }
+
+/**
+ * POST /api/admin/merchants/[id]/delete
+ *
+ * Super-admin + TOTP step-up only. Revokes access immediately, retires the
+ * merchant's forwarding inbox address, writes ONE `merchant.deleted` audit log
+ * entry beforehand, and permanently removes the merchant record and ALL its
+ * data (orders including paid, payments, reviews, UPI changes, forwarding
+ * verification tokens, and signup rate limits). Never deletes `auditLogs` or
+ * `bans` entries.
+ */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,7 +87,7 @@ export async function POST(
         failedStep: "permission",
         steps: buildSteps("permission"),
       },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -84,7 +100,7 @@ export async function POST(
         failedStep: "permission",
         steps: buildSteps("permission"),
       },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -98,7 +114,19 @@ export async function POST(
           failedStep: "permission",
           steps: buildSteps("permission"),
         },
-        { status: 404 },
+        { status: 404, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    if (target.discordId && isSuperAdminId(target.discordId)) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Super admin merchant accounts cannot be deleted.",
+          failedStep: "permission",
+          steps: buildSteps("permission"),
+        },
+        { status: 403, headers: NO_STORE_HEADERS },
       );
     }
 
@@ -117,17 +145,19 @@ export async function POST(
       return NextResponse.json(
         {
           ok: false,
-          error: "Typed email does not match this merchant's email address.",
+          error: "Typed email does not match this merchant's identifier.",
           failedStep: "permission",
           steps: buildSteps("permission"),
         },
-        { status: 400 },
+        { status: 400, headers: NO_STORE_HEADERS },
       );
     }
 
-    const result = await softDeleteMerchantAccount(id, {
+    const result = await deleteMerchantCompletely(id, {
       adminDiscordId: guard.discordId,
+      adminUsername: guard.session.username ?? "",
       note: parsed.value.note,
+      ip: clientIp(request),
     });
 
     if (!result.ok) {
@@ -135,39 +165,26 @@ export async function POST(
         {
           ok: false,
           error: result.message,
-          failedStep: "revoke",
-          steps: buildSteps("revoke"),
+          failedStep: result.failedStep ?? "revoke",
+          steps: buildSteps(result.failedStep ?? "revoke"),
         },
-        { status: result.code === "NOT_FOUND" ? 404 : 409 },
+        {
+          status: result.code === "NOT_FOUND" ? 404 : result.code === "FORBIDDEN_SUPER_ADMIN" ? 403 : 409,
+          headers: NO_STORE_HEADERS,
+        },
       );
     }
 
-    writeAuditNonBlocking({
-      actor: guard.discordId,
-      actorId: guard.discordId,
-      role: "super_admin",
-      action: "merchant.delete",
-      targetId: id,
-      merchantId: id,
-      details: {
-        adminUsername: guard.session.username ?? "",
-        note: parsed.value.note,
-        expiredOrders: result.expiredOrders,
-      },
-      ip: clientIp(request),
-    });
-
     revalidatePublicSite();
-    log.info("admin/merchants/delete", `Soft-deleted merchant ${id} by ${guard.discordId}`);
+    log.info("admin/merchants/delete", `Cleared & deleted merchant ${id} by ${guard.discordId}`);
 
     return NextResponse.json(
       {
         ok: true,
-        merchant: result.merchant,
-        expiredOrders: result.expiredOrders,
+        removed: result.removedCounts,
         steps: buildSteps(),
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: NO_STORE_HEADERS },
     );
   } catch (error) {
     log.error("admin/merchants/delete", "Failed to delete merchant", error);
@@ -175,10 +192,10 @@ export async function POST(
       {
         ok: false,
         error: publicError(error),
-        failedStep: "orders",
-        steps: buildSteps("orders"),
+        failedStep: "records",
+        steps: buildSteps("records"),
       },
-      { status: 500 },
+      { status: 500, headers: NO_STORE_HEADERS },
     );
   }
 }

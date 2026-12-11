@@ -1,4 +1,5 @@
 import type {
+  AdminBanView,
   AdminMerchantView,
   MerchantStatus,
 } from "../models/gateway-types";
@@ -9,6 +10,7 @@ export interface MerchantStatusCounts {
   approved: number;
   rejected: number;
   suspended: number;
+  banned: number;
   deleted: number;
 }
 
@@ -26,6 +28,7 @@ export type AdminActionPhase = "idle" | "checking" | "saving" | "done";
 
 export interface AdminMerchantsListState {
   items: AdminMerchantView[];
+  orphanBans?: AdminBanView[];
   total: number;
   page: number;
   pageSize: number;
@@ -103,6 +106,10 @@ function adjustCountBucket(
     counts.deleted = Math.max(0, counts.deleted + delta);
     return;
   }
+  if (status === "banned") {
+    counts.banned = Math.max(0, counts.banned + delta);
+    return;
+  }
   counts.all = Math.max(0, counts.all + delta);
   if (status === "pending") counts.pending = Math.max(0, counts.pending + delta);
   else if (status === "approved") counts.approved = Math.max(0, counts.approved + delta);
@@ -132,7 +139,7 @@ export function applyOptimisticMerchantUpdate(
 
   const stillMatchesTab =
     statusFilter === "all"
-      ? updated.status !== "deleted"
+      ? updated.status !== "deleted" && updated.status !== "banned"
       : updated.status === statusFilter;
 
   let nextItems: AdminMerchantView[];
