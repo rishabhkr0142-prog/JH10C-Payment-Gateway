@@ -549,20 +549,6 @@ export async function rejectMerchantAccount(
     return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
   }
 
-  const current = await findMerchantById(merchantId);
-  if (!current) {
-    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
-  }
-
-  const previousStatus = resolveMerchantStatus(current);
-  if (previousStatus !== "pending") {
-    return {
-      ok: false,
-      code: "INVALID_TRANSITION",
-      message: `Only pending requests can be rejected (currently ${previousStatus}).`,
-    };
-  }
-
   const now = new Date().toISOString();
   const collection = await merchantsCollection();
   const updated = await collection.findOneAndUpdate(
@@ -579,15 +565,20 @@ export async function rejectMerchantAccount(
     { returnDocument: "after", includeResultMetadata: false },
   );
 
-  if (!updated) {
-    return {
-      ok: false,
-      code: "INVALID_TRANSITION",
-      message: "Request state changed concurrently. Reload and try again.",
-    };
+  if (updated) {
+    return { ok: true, merchant: toAdminMerchantView(updated), previousStatus: "pending" };
   }
 
-  return { ok: true, merchant: toAdminMerchantView(updated), previousStatus };
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+  const previousStatus = resolveMerchantStatus(current);
+  return {
+    ok: false,
+    code: "INVALID_TRANSITION",
+    message: `Only pending requests can be rejected (currently ${previousStatus}).`,
+  };
 }
 
 export async function suspendMerchantAccount(
@@ -597,20 +588,6 @@ export async function suspendMerchantAccount(
   const { ObjectId } = await import("mongodb");
   if (!ObjectId.isValid(merchantId)) {
     return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
-  }
-
-  const current = await findMerchantById(merchantId);
-  if (!current) {
-    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
-  }
-
-  const previousStatus = resolveMerchantStatus(current);
-  if (previousStatus !== "approved") {
-    return {
-      ok: false,
-      code: "INVALID_TRANSITION",
-      message: `Only approved merchants can be suspended (currently ${previousStatus}).`,
-    };
   }
 
   const now = new Date().toISOString();
@@ -629,15 +606,20 @@ export async function suspendMerchantAccount(
     { returnDocument: "after", includeResultMetadata: false },
   );
 
-  if (!updated) {
-    return {
-      ok: false,
-      code: "INVALID_TRANSITION",
-      message: "Account state changed concurrently. Reload and try again.",
-    };
+  if (updated) {
+    return { ok: true, merchant: toAdminMerchantView(updated), previousStatus: "approved" };
   }
 
-  return { ok: true, merchant: toAdminMerchantView(updated), previousStatus };
+  const current = await findMerchantById(merchantId);
+  if (!current) {
+    return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
+  }
+  const previousStatus = resolveMerchantStatus(current);
+  return {
+    ok: false,
+    code: "INVALID_TRANSITION",
+    message: `Only approved merchants can be suspended (currently ${previousStatus}).`,
+  };
 }
 
 export async function reactivateMerchantAccount(
@@ -649,6 +631,45 @@ export async function reactivateMerchantAccount(
     return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
   }
 
+  const now = new Date().toISOString();
+  const reviewNote = (options.note ?? "").trim();
+  const collection = await merchantsCollection();
+
+  // Fast single-query atomic transition when credentials already exist (all suspended accounts).
+  const before = await collection.findOneAndUpdate(
+    {
+      _id: new ObjectId(merchantId),
+      status: { $in: ["suspended", "rejected"] },
+      apiKeyHash: { $type: "string" },
+      inboxId: { $type: "string" },
+      webhookSecret: { $type: "string" },
+    },
+    {
+      $set: {
+        status: "approved",
+        reviewedAt: now,
+        reviewedBy: options.adminDiscordId,
+        reviewNote,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "before", includeResultMetadata: false },
+  );
+
+  if (before) {
+    const previousStatus = resolveMerchantStatus(before);
+    const updatedDoc = {
+      ...before,
+      status: "approved" as const,
+      reviewedAt: now,
+      reviewedBy: options.adminDiscordId,
+      reviewNote,
+      updatedAt: now,
+    };
+    return { ok: true, merchant: toAdminMerchantView(updatedDoc), previousStatus };
+  }
+
+  // Fallback path: rejected merchant needing first-time credential provisioning, or invalid state.
   const current = await findMerchantById(merchantId);
   if (!current) {
     return { ok: false, code: "NOT_FOUND", message: "Merchant not found." };
@@ -663,16 +684,14 @@ export async function reactivateMerchantAccount(
     };
   }
 
-  const now = new Date().toISOString();
   const patch: Record<string, unknown> = {
     status: "approved",
     reviewedAt: now,
     reviewedBy: options.adminDiscordId,
-    reviewNote: (options.note ?? "").trim(),
+    reviewNote,
     updatedAt: now,
   };
 
-  // Provision credentials if reactivating a previously rejected request that had none yet.
   if (!current.apiKeyHash || !current.inboxId || !current.webhookSecret) {
     const apiKey = generateApiKey(current.mode ?? "test");
     patch.apiKeyPrefix = apiKey.prefix;
@@ -682,7 +701,6 @@ export async function reactivateMerchantAccount(
     patch.initialApiKeySealed = sealOneTimeApiKey(apiKey.key);
   }
 
-  const collection = await merchantsCollection();
   const updated = await collection.findOneAndUpdate(
     { _id: new ObjectId(merchantId), status: previousStatus },
     { $set: patch },
@@ -775,6 +793,7 @@ export async function queryAdminMerchants(options: {
     const regex = new RegExp(escapeRegex(trimmedSearch.slice(0, 80)), "i");
     filter.$or = [
       { email: regex },
+      { googleEmail: regex },
       { discordUsername: regex },
       { discordId: regex },
       { upiId: regex },
@@ -782,13 +801,20 @@ export async function queryAdminMerchants(options: {
     ];
   }
 
-  const [total, rawCounts] = await Promise.all([
+  const [total, rawCounts, pageOneDocs] = await Promise.all([
     collection.countDocuments(filter),
     collection
       .aggregate<{ _id: string | null; count: number }>([
         { $group: { _id: "$status", count: { $sum: 1 } } },
       ])
       .toArray(),
+    requestedPage === 1
+      ? collection
+          .find(filter)
+          .sort({ requestedAt: -1, createdAt: -1 })
+          .limit(pageSize)
+          .toArray()
+      : Promise.resolve(null),
   ]);
 
   const counts: MerchantStatusCounts = {
@@ -815,12 +841,15 @@ export async function queryAdminMerchants(options: {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
 
-  const documents = await collection
-    .find(filter)
-    .sort({ requestedAt: -1, createdAt: -1 })
-    .skip((page - 1) * pageSize)
-    .limit(pageSize)
-    .toArray();
+  const documents =
+    pageOneDocs !== null
+      ? pageOneDocs
+      : await collection
+          .find(filter)
+          .sort({ requestedAt: -1, createdAt: -1 })
+          .skip((page - 1) * pageSize)
+          .limit(pageSize)
+          .toArray();
 
   return {
     items: documents.map(toAdminMerchantView),

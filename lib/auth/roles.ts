@@ -23,6 +23,7 @@ import type { SystemRole } from "@/lib/models/gateway-types";
 export {
   NO_STORE_HEADERS,
   canPerformAdminAction,
+  formatSafeAdminMerchantEmail,
   isAdminOrSuperRole,
   isSuperAdminId,
   isValidDiscordUserId,

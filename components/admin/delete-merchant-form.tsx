@@ -168,7 +168,7 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
         title="Confirm soft delete"
         description="Complete every check below and type the exact merchant email to proceed."
       >
-        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        <form onSubmit={onSubmit} autoComplete="off" className="space-y-4" noValidate>
           <fieldset className="space-y-2.5" disabled={submitting || Boolean(successMessage)}>
             <legend className="sr-only">Deletion acknowledgements</legend>
             {CONFIRMATION_LABELS.map((label, index) => {
@@ -212,8 +212,12 @@ export function DeleteMerchantForm({ merchant }: { merchant: DeleteMerchantSumma
           <Field label="Deletion reason / internal note (optional)" htmlFor="delete-note">
             <textarea
               id="delete-note"
+              name="adminDeleteNote"
               rows={2}
               maxLength={400}
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
               disabled={submitting || Boolean(successMessage)}
               value={note}
               onChange={(event) => setNote(event.target.value)}

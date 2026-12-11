@@ -192,6 +192,7 @@ const FORBIDDEN_SECRET_PATTERNS = [
   /\bupg_(?:live|test)_[a-zA-Z0-9_-]{6,}/gi,
   /\bwhsec_[a-zA-Z0-9_-]{6,}/gi,
   /\bm-[a-z0-9]{10,}(?:@\S+)?/gi,
+  /\b[a-z0-9._-]+@oauth\.internal\b/gi,
   /otpauth:\/\/\S+/gi,
   /\b[a-f0-9]{32,}\b/gi,
 ];

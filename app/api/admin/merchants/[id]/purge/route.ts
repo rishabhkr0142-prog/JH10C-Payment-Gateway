@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
+import { NO_STORE_HEADERS, formatSafeAdminMerchantEmail, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
 import {
   findMerchantById,
@@ -133,7 +133,18 @@ export async function POST(
       );
     }
 
-    if (parsed.value.confirmEmail !== target.email.trim().toLowerCase()) {
+    const expectedConfirmEmail = formatSafeAdminMerchantEmail({
+      id,
+      email: target.email,
+      googleEmail: target.googleEmail,
+    })
+      .trim()
+      .toLowerCase();
+
+    if (
+      parsed.value.confirmEmail !== expectedConfirmEmail &&
+      parsed.value.confirmEmail !== target.email.trim().toLowerCase()
+    ) {
       return NextResponse.json(
         {
           ok: false,

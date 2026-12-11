@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/auth/api-guard";
 import { NO_STORE_HEADERS, requireAdminOrSuper } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
-import { writeAudit } from "@/lib/models/audit";
+import { writeAuditNonBlocking } from "@/lib/models/audit";
 import { approveMerchantAccount } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
 import { revalidatePublicSite } from "@/lib/revalidate";
@@ -50,7 +50,7 @@ export async function POST(
       );
     }
 
-    await writeAudit({
+    writeAuditNonBlocking({
       actor: guard.discordId,
       actorId: guard.discordId,
       role: guard.role,
@@ -67,7 +67,7 @@ export async function POST(
 
     revalidatePublicSite();
     return NextResponse.json(
-      { ok: true, merchant: result.merchant },
+      { ok: true, merchant: result.merchant, previousStatus: result.previousStatus },
       { headers: NO_STORE_HEADERS },
     );
   } catch (error) {

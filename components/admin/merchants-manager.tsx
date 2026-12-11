@@ -8,6 +8,14 @@ import { Button } from "@/components/ui/button";
 import { useRegisterRefreshHandler } from "@/components/ui/refresh-context";
 import { inputClass, textareaClass } from "@/components/admin/form-controls";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
+import {
+  ADMIN_ACTION_TIMEOUT_MESSAGE,
+  ADMIN_ACTION_TIMEOUT_MS,
+  type AdminActionPhase,
+  applyOptimisticMerchantUpdate,
+  formatConfirmActionButtonLabel,
+  getMerchantDisplaySummary,
+} from "@/lib/admin/merchants-ui-helpers";
 import type { AdminMerchantView, MerchantStatus } from "@/lib/models/gateway-types";
 import type { AdminMerchantsQueryResult } from "@/lib/models/merchants";
 import type { AdminMerchantAction } from "@/lib/validation-gateway";
@@ -80,9 +88,11 @@ export function MerchantsManager({
     merchant: AdminMerchantView;
     action: AdminMerchantAction;
     note: string;
+    phase: AdminActionPhase;
     submitting: boolean;
     error: string | null;
   } | null>(null);
+  const activeActionAbortRef = useRef<AbortController | null>(null);
 
   async function fetchList(
     nextFilter: FilterStatus,
@@ -163,13 +173,33 @@ export function MerchantsManager({
     }
   }
 
+  async function refreshDrawerAuditOnly(merchantId: string) {
+    try {
+      const response = await fetch(
+        `/api/admin/merchants?detailId=${encodeURIComponent(merchantId)}`,
+        { cache: "no-store" },
+      );
+      const json = (await response.json().catch(() => ({}))) as {
+        merchant?: AdminMerchantView;
+        auditLogs?: AuditLogEntry[];
+      };
+      if (activeDrawerIdRef.current !== merchantId) return;
+      if (response.ok && json.merchant) {
+        setDrawerMerchant(json.merchant);
+        setDrawerLogs(json.auditLogs ?? []);
+      }
+    } catch {
+      /* keep optimistic drawer data cleanly if background refresh fails */
+    }
+  }
+
   // Escape closes confirmation modal first, then drawer.
   useEffect(() => {
     if (!confirmState && !drawerMerchant) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (confirmState) {
-        setConfirmState(null);
+        if (!confirmState.submitting) setConfirmState(null);
       } else if (drawerMerchant) {
         closeDetailDrawer();
       }
@@ -194,6 +224,7 @@ export function MerchantsManager({
       merchant,
       action,
       note: "",
+      phase: "idle",
       submitting: false,
       error: null,
     });
@@ -201,40 +232,58 @@ export function MerchantsManager({
 
   async function submitConfirmedAction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!confirmState) return;
+    if (!confirmState || confirmState.submitting) return;
 
+    const currentConfirm = confirmState;
     const needsReason =
-      confirmState.action === "reject" || confirmState.action === "suspend";
-    const trimmedNote = confirmState.note.trim();
+      currentConfirm.action === "reject" || currentConfirm.action === "suspend";
+    const trimmedNote = currentConfirm.note.trim();
     if (needsReason && trimmedNote.length < 3) {
       setConfirmState({
-        ...confirmState,
-        error: `Please provide a reason (at least 3 characters) to ${confirmState.action} this account.`,
+        ...currentConfirm,
+        error: `Please provide a reason (at least 3 characters) to ${currentConfirm.action} this account.`,
       });
       return;
     }
 
-    setConfirmState({ ...confirmState, submitting: true, error: null });
+    const controller = new AbortController();
+    activeActionAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, ADMIN_ACTION_TIMEOUT_MS);
+
+    const setPhase = (nextPhase: AdminActionPhase) => {
+      setConfirmState((prev) =>
+        prev ? { ...prev, phase: nextPhase, submitting: true, error: null } : prev,
+      );
+    };
+
+    setPhase("checking");
 
     try {
       const doAction = async (): Promise<Response> => {
-        if (confirmState.action === "approve") {
+        setPhase("saving");
+        if (currentConfirm.action === "approve") {
           return fetch(
-            `/api/admin/merchants/${encodeURIComponent(confirmState.merchant.id)}/grant-access`,
+            `/api/admin/merchants/${encodeURIComponent(currentConfirm.merchant.id)}/grant-access`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ note: trimmedNote }),
+              signal: controller.signal,
             },
           );
         }
-        if (confirmState.action === "suspend") {
+        if (currentConfirm.action === "suspend") {
           return fetch(
-            `/api/admin/merchants/${encodeURIComponent(confirmState.merchant.id)}/revoke-access`,
+            `/api/admin/merchants/${encodeURIComponent(currentConfirm.merchant.id)}/revoke-access`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ note: trimmedNote }),
+              signal: controller.signal,
             },
           );
         }
@@ -242,55 +291,91 @@ export function MerchantsManager({
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            merchantId: confirmState.merchant.id,
-            action: confirmState.action,
+            merchantId: currentConfirm.merchant.id,
+            action: currentConfirm.action,
             note: trimmedNote,
           }),
+          signal: controller.signal,
         });
       };
 
       const needsStepUp =
-        confirmState.action === "suspend" || confirmState.action === "reactivate";
-      const response = needsStepUp ? await executeWithStepUp(doAction) : await doAction();
+        currentConfirm.action === "suspend" || currentConfirm.action === "reactivate";
+      const response = needsStepUp
+        ? await executeWithStepUp(doAction, {
+            onPhase: (stepPhase) => {
+              setPhase(stepPhase === "working" ? "saving" : "checking");
+            },
+          })
+        : await doAction();
 
       const json = (await response.json().catch(() => ({}))) as {
         error?: string;
         merchant?: AdminMerchantView;
+        previousStatus?: MerchantStatus;
       };
 
       if (!response.ok || !json.merchant) {
         if (json.error === "2FA_REQUIRED_SETUP" || json.error === "STEP_UP_REQUIRED") {
-          setConfirmState({
-            ...confirmState,
-            submitting: false,
-            error:
-              json.error === "2FA_REQUIRED_SETUP"
-                ? "Enable two-factor authentication first in Settings."
-                : "Two-factor verification required to continue.",
-          });
+          setConfirmState((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: "idle",
+                  submitting: false,
+                  error:
+                    json.error === "2FA_REQUIRED_SETUP"
+                      ? "Enable two-factor authentication first in Settings."
+                      : "Two-factor verification required to continue.",
+                }
+              : null,
+          );
           return;
         }
-        setConfirmState({
-          ...confirmState,
-          submitting: false,
-          error: json.error ?? "Action failed.",
-        });
+        setConfirmState((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: "idle",
+                submitting: false,
+                error: json.error ?? "Action failed.",
+              }
+            : null,
+        );
         return;
       }
 
       const updatedMerchant = json.merchant;
-      setConfirmState(null);
-      await fetchList(statusFilter, appliedSearch, page);
+      setPhase("done");
+      setData((prev) =>
+        applyOptimisticMerchantUpdate(
+          prev,
+          updatedMerchant,
+          statusFilter,
+          json.previousStatus,
+        ),
+      );
       if (drawerMerchant?.id === updatedMerchant.id) {
-        await openDetailDrawer(updatedMerchant);
+        setDrawerMerchant(updatedMerchant);
+        void refreshDrawerAuditOnly(updatedMerchant.id);
       }
-      router.refresh();
+      setConfirmState(null);
     } catch {
-      setConfirmState({
-        ...confirmState,
-        submitting: false,
-        error: "Network error. Try again.",
-      });
+      setConfirmState((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: "idle",
+              submitting: false,
+              error: timedOut ? ADMIN_ACTION_TIMEOUT_MESSAGE : "Network error. Try again.",
+            }
+          : null,
+      );
+    } finally {
+      clearTimeout(timeoutId);
+      if (activeActionAbortRef.current === controller) {
+        activeActionAbortRef.current = null;
+      }
     }
   }
 
@@ -381,23 +466,26 @@ export function MerchantsManager({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {data.items.map((merchant) => (
+                {data.items.map((merchant) => {
+                  const display = getMerchantDisplaySummary(merchant);
+                  return (
                   <tr key={merchant.id} className="hover:bg-surface-hover/50">
                     <td className="px-4 py-3 align-top">
-                      <p className="font-medium text-fg">
-                        {merchant.discordUsername ? `@${merchant.discordUsername}` : "Legacy"}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-medium text-fg">{display.discordLabel}</p>
+                        {display.isGoogle ? <Badge tone="line">Google</Badge> : null}
+                      </div>
                       <p className="font-mono text-[11px] text-fg-subtle">
-                        {merchant.discordId || "No Discord ID"}
+                        {merchant.discordId || (display.isGoogle ? `ID · ${merchant.id.slice(-6).toUpperCase()}` : "No Discord ID")}
                       </p>
                     </td>
                     <td className="px-4 py-3 align-top">
                       <p className="font-medium text-fg">
-                        {merchant.businessName || "—"}
+                        {merchant.businessName || display.primaryName}
                       </p>
-                      <p className="break-all text-fg-muted">{merchant.email}</p>
+                      <p className="break-all text-fg-muted">{display.emailLabel}</p>
                     </td>
-                    <td className="px-4 py-3 align-top font-mono text-fg">{merchant.upiId}</td>
+                    <td className="px-4 py-3 align-top font-mono text-fg">{merchant.upiId || "—"}</td>
                     <td className="px-4 py-3 align-top">
                       <div className="flex flex-wrap gap-1">
                         <Badge tone={statusBadgeTone(merchant.status)}>{merchant.status}</Badge>
@@ -445,37 +533,43 @@ export function MerchantsManager({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
 
           {/* Mobile cards (<768px) */}
           <ul className="space-y-3 md:hidden">
-            {data.items.map((merchant) => (
+            {data.items.map((merchant) => {
+              const display = getMerchantDisplaySummary(merchant);
+              return (
               <li key={merchant.id} className="card space-y-3 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-[14px] font-semibold text-fg">
-                      {merchant.businessName || merchant.email}
-                    </p>
-                    <p className="truncate text-[12px] text-fg-muted">{merchant.email}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-[14px] font-semibold text-fg">
+                        {display.primaryName}
+                      </p>
+                      {display.isGoogle ? <Badge tone="line">Google</Badge> : null}
+                    </div>
+                    <p className="truncate text-[12px] text-fg-muted">{display.emailLabel}</p>
                   </div>
                   <Badge tone={statusBadgeTone(merchant.status)}>{merchant.status}</Badge>
                 </div>
 
                 <dl className="space-y-1 text-[12px]">
                   <div className="flex justify-between gap-2">
-                    <dt className="text-fg-subtle">Discord</dt>
+                    <dt className="text-fg-subtle">{display.isGoogle && !merchant.discordId ? "Sign-in" : "Discord"}</dt>
                     <dd className="truncate font-mono text-fg">
                       {merchant.discordUsername
                         ? `@${merchant.discordUsername} (${merchant.discordId})`
-                        : merchant.discordId || "Legacy"}
+                        : merchant.discordId || display.discordLabel}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-subtle">UPI</dt>
-                    <dd className="break-all font-mono text-fg">{merchant.upiId}</dd>
+                    <dd className="break-all font-mono text-fg">{merchant.upiId || "—"}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-fg-subtle">Requested</dt>
@@ -514,7 +608,8 @@ export function MerchantsManager({
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
 
           {/* Pagination */}
@@ -561,10 +656,13 @@ export function MerchantsManager({
           />
           <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-line-strong bg-ink-raised shadow-2xl">
             <div className="flex h-14 items-center justify-between border-b border-line px-5">
-              <div>
-                <h2 className="text-[15px] font-semibold text-fg">
-                  {drawerMerchant.businessName || drawerMerchant.email}
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate text-[15px] font-semibold text-fg">
+                  {getMerchantDisplaySummary(drawerMerchant).primaryName}
                 </h2>
+                {getMerchantDisplaySummary(drawerMerchant).isGoogle ? (
+                  <Badge tone="line">Google</Badge>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -588,16 +686,19 @@ export function MerchantsManager({
 
               <dl className="divide-y divide-line rounded-xl border border-line bg-surface text-[12.5px]">
                 <DrawerRow
-                  label="Discord"
+                  label={getMerchantDisplaySummary(drawerMerchant).isGoogle && !drawerMerchant.discordId ? "Sign-in" : "Discord"}
                   value={
                     drawerMerchant.discordUsername
                       ? `@${drawerMerchant.discordUsername} (${drawerMerchant.discordId ?? "—"})`
-                      : drawerMerchant.discordId || "Legacy account"
+                      : drawerMerchant.discordId || getMerchantDisplaySummary(drawerMerchant).discordLabel
                   }
                   mono
                 />
-                <DrawerRow label="Email" value={drawerMerchant.email} />
-                <DrawerRow label="UPI ID" value={drawerMerchant.upiId} mono />
+                <DrawerRow
+                  label={getMerchantDisplaySummary(drawerMerchant).isGoogle ? "Google account" : "Email"}
+                  value={getMerchantDisplaySummary(drawerMerchant).emailLabel}
+                />
+                <DrawerRow label="UPI ID" value={drawerMerchant.upiId || "Not set yet"} mono />
                 <DrawerRow
                   label="Business name"
                   value={drawerMerchant.businessName || "Not provided"}
@@ -776,17 +877,23 @@ export function MerchantsManager({
           />
           <form
             onSubmit={submitConfirmedAction}
+            autoComplete="off"
             className="card relative z-10 w-full max-w-md space-y-4 border-line-strong bg-ink-raised p-5 shadow-2xl"
           >
             <div>
               <h3 className="text-base font-semibold capitalize text-fg">
                 Confirm {confirmState.action}
               </h3>
-              <p className="mt-1 text-[13px] text-fg-muted">
-                Merchant: <strong className="font-medium text-fg">{confirmState.merchant.email}</strong>
-                {confirmState.merchant.discordUsername
-                  ? ` (@${confirmState.merchant.discordUsername})`
-                  : ""}
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-fg-muted">
+                <span>Merchant:</span>
+                <strong className="font-medium text-fg">
+                  {getMerchantDisplaySummary(confirmState.merchant).emailLabel}
+                </strong>
+                {getMerchantDisplaySummary(confirmState.merchant).isGoogle ? (
+                  <Badge tone="line">Google</Badge>
+                ) : confirmState.merchant.discordUsername ? (
+                  <span>(@{confirmState.merchant.discordUsername})</span>
+                ) : null}
               </p>
             </div>
 
@@ -800,9 +907,15 @@ export function MerchantsManager({
                   : "Note (optional)"}
               </label>
               <textarea
+                key={`${confirmState.merchant.id}:${confirmState.action}`}
                 id="moderation-note"
+                name="adminModerationNote"
                 rows={3}
                 maxLength={400}
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                disabled={confirmState.submitting}
                 value={confirmState.note}
                 onChange={(event) =>
                   setConfirmState({ ...confirmState, note: event.target.value, error: null })
@@ -833,7 +946,7 @@ export function MerchantsManager({
                 Cancel
               </Button>
               <Button type="submit" variant="primary" size="sm" disabled={confirmState.submitting}>
-                {confirmState.submitting ? "Applying…" : `Confirm ${confirmState.action}`}
+                {formatConfirmActionButtonLabel(confirmState.action, confirmState.phase)}
               </Button>
             </div>
           </form>

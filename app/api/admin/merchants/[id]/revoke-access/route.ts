@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
-import { writeAudit } from "@/lib/models/audit";
+import { writeAuditNonBlocking } from "@/lib/models/audit";
 import { suspendMerchantAccount } from "@/lib/models/merchants";
+import { createStepTimer } from "@/lib/perf/timing";
 import { clientIp } from "@/lib/rate-limit";
 import { revalidatePublicSite } from "@/lib/revalidate";
 
@@ -18,7 +19,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const timer = createStepTimer("POST /api/admin/merchants/[id]/revoke-access");
   const guard = await requireSuperAdminStepUp(request);
+  timer.mark("authAndStepUp");
   if (!guard.ok) return guard.response;
 
   const { id } = await params;
@@ -37,8 +40,10 @@ export async function POST(
       adminDiscordId: guard.discordId,
       note,
     });
+    timer.mark("dbWrite");
 
     if (!result.ok) {
+      timer.flush({ status: result.code === "NOT_FOUND" ? 404 : 409 });
       const status = result.code === "NOT_FOUND" ? 404 : 409;
       return NextResponse.json(
         { error: result.message },
@@ -46,7 +51,7 @@ export async function POST(
       );
     }
 
-    await writeAudit({
+    writeAuditNonBlocking({
       actor: guard.discordId,
       actorId: guard.discordId,
       role: "super_admin",
@@ -62,8 +67,10 @@ export async function POST(
     });
 
     revalidatePublicSite();
+    timer.mark("enqueueAuditAndRevalidate");
+    timer.flush({ status: 200 });
     return NextResponse.json(
-      { ok: true, merchant: result.merchant },
+      { ok: true, merchant: result.merchant, previousStatus: result.previousStatus },
       { headers: NO_STORE_HEADERS },
     );
   } catch (error) {

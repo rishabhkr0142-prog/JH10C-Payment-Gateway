@@ -93,6 +93,16 @@ export const INDEX_SPECS: IndexSpec[] = [
     name: "merchant_status_requested",
     keys: { status: 1, requestedAt: -1 },
   },
+  {
+    collection: "merchants",
+    name: "merchant_status_requested_created",
+    keys: { status: 1, requestedAt: -1, createdAt: -1 },
+  },
+  {
+    collection: "merchants",
+    name: "merchant_requested_created",
+    keys: { requestedAt: -1, createdAt: -1 },
+  },
 
   // ----------------------------------------------------------------- upiChanges
   {

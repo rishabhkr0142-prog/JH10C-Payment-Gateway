@@ -97,18 +97,67 @@ export function isValidDiscordUserId(value: unknown): value is string {
   return typeof value === "string" && /^\d{15,22}$/.test(value.trim());
 }
 
+export function isInternalPlaceholderEmail(email: string | null | undefined): boolean {
+  return typeof email === "string" && email.trim().toLowerCase().endsWith("@oauth.internal");
+}
+
+export function formatSafeAdminMerchantEmail(input: {
+  id: string;
+  email: string;
+  googleEmail?: string | null;
+}): string {
+  if (!isInternalPlaceholderEmail(input.email)) {
+    return input.email;
+  }
+  const realGoogleEmail = typeof input.googleEmail === "string" ? input.googleEmail.trim() : "";
+  if (realGoogleEmail) return realGoogleEmail;
+  const suffix = input.id.slice(-6).toUpperCase();
+  return `Google account ${suffix}`;
+}
+
+export function formatAdminMerchantPrimaryName(
+  merchant: Pick<
+    AdminMerchantView,
+    "id" | "businessName" | "discordUsername" | "googleLinked" | "googleEmail" | "email"
+  >,
+): string {
+  const biz = (merchant.businessName ?? "").trim();
+  if (biz) return biz;
+  if (merchant.googleLinked) {
+    const gMail = (merchant.googleEmail ?? "").trim();
+    if (gMail) return gMail;
+    return `Google account · ${merchant.id.slice(-6).toUpperCase()}`;
+  }
+  if (merchant.discordUsername) return `@${merchant.discordUsername}`;
+  return merchant.email || `Merchant · ${merchant.id.slice(-6).toUpperCase()}`;
+}
+
 /**
  * Maps a raw merchant document to a safe admin response without exposing
- * API keys, API key prefixes/hashes, webhook secrets, inbound addresses, or TOTP secrets.
+ * API keys, API key prefixes/hashes, webhook secrets, inbound addresses, TOTP secrets,
+ * or internal placeholder `@oauth.internal` emails.
  */
 export function toSafeAdminMerchantView(
   document: MerchantDocument & { _id: { toHexString(): string } },
 ): AdminMerchantView {
+  const id = document._id.toHexString();
+  const googleLinked = Boolean(document.googleSub || isInternalPlaceholderEmail(document.email));
+  const googleEmail =
+    typeof document.googleEmail === "string" && document.googleEmail.trim()
+      ? document.googleEmail.trim()
+      : null;
+
   return {
-    id: document._id.toHexString(),
+    id,
     discordId: document.discordId ?? null,
     discordUsername: document.discordUsername ?? "",
-    email: document.email,
+    googleLinked,
+    googleEmail,
+    email: formatSafeAdminMerchantEmail({
+      id,
+      email: document.email,
+      googleEmail,
+    }),
     upiId: document.upiId,
     businessName: document.businessName ?? document.branding?.name ?? "",
     requestReason: document.requestReason ?? "",

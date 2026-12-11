@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireSuperAdminSession } from "@/lib/auth/guard";
+import { formatSafeAdminMerchantEmail } from "@/lib/auth/role-core";
 import {
   findMerchantById,
   getMerchantPurgeSummaryCounts,
@@ -30,6 +31,11 @@ export default async function AdminPurgeMerchantPage({
   }
 
   const merchantId = merchantIdString(merchant);
+  const safeEmail = formatSafeAdminMerchantEmail({
+    id: merchantId,
+    email: merchant.email,
+    googleEmail: merchant.googleEmail,
+  });
   const summary = await getMerchantPurgeSummaryCounts(merchantId);
 
   return (
@@ -43,7 +49,7 @@ export default async function AdminPurgeMerchantPage({
       <PurgeMerchantForm
         merchant={{
           id: merchantId,
-          email: merchant.email,
+          email: safeEmail,
           discordUsername: merchant.discordUsername ?? "",
           discordId: merchant.discordId ?? null,
           upiId: merchant.upiId,

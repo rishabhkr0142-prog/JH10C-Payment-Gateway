@@ -238,6 +238,12 @@ Copy `.env.example` → `.env.local` for local dev. Add the same keys in
 | `INBOUND_DOMAIN` | no | 1 | Suffix for `<inboxId>@<INBOUND_DOMAIN>`; defaults to `inbound.localhost` |
 | `INBOUND_WEBHOOK_SECRET` | no | 3 | Shared secret the inbound-email provider must present |
 | `CRON_SECRET` | no | 4 | `Authorization: Bearer` value for the cron endpoint |
+| `ENABLE_TIMING_LOGS` | no | — | Set to `1` temporarily to log server step timings (zero secrets/IDs) |
+
+> **Vercel Function Region (keep near MongoDB):** `vercel.json` does not pin a region by default (`iad1` US East). To reduce DB round-trip latency from Vercel Serverless Functions, you can pin `regions` in `vercel.json` (JSON does not allow `//` comments, so enable cleanly when ready):
+> ```jsonc
+> // "regions": ["sin1"]  // Singapore, or ["bom1"] Mumbai — pick the region nearest your MongoDB host
+> ```
 
 Generate secrets:
 

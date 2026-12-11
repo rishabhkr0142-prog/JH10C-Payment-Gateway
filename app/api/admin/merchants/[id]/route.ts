@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { NO_STORE_HEADERS, requireSuperAdminStepUp } from "@/lib/auth/roles";
 import { log, publicError } from "@/lib/logging";
-import { writeAudit } from "@/lib/models/audit";
+import { writeAuditNonBlocking } from "@/lib/models/audit";
 import { softDeleteMerchantAccount } from "@/lib/models/merchants";
 import { clientIp } from "@/lib/rate-limit";
 import { revalidatePublicSite } from "@/lib/revalidate";
@@ -46,7 +46,7 @@ export async function DELETE(
       );
     }
 
-    await writeAudit({
+    writeAuditNonBlocking({
       actor: guard.discordId,
       actorId: guard.discordId,
       role: "super_admin",

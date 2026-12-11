@@ -189,6 +189,8 @@ export interface AdminMerchantView {
   id: string;
   discordId: string | null;
   discordUsername: string;
+  googleLinked?: boolean;
+  googleEmail?: string | null;
   email: string;
   upiId: string;
   businessName: string;

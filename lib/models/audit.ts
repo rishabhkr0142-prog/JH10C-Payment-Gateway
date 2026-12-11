@@ -1,5 +1,6 @@
 import "server-only";
 
+import { after } from "next/server";
 import type { Collection, WithId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/db";
 import { logEvent } from "@/lib/audit/log";
@@ -44,6 +45,30 @@ export async function writeAudit(input: AuditInput): Promise<void> {
     userAgent: input.userAgent,
     meta: input.details,
   });
+}
+
+/**
+ * Schedules a best-effort audit write outside the HTTP response critical path.
+ * Uses Next's `after()` inside request scopes (serverless-safe background flush)
+ * and falls back to an unawaited fire-and-forget call outside Next.js runtime.
+ */
+export function enqueueNonBlockingAudit(fn: () => Promise<void>): void {
+  const safeTask = async () => {
+    try {
+      await fn();
+    } catch {
+      /* best-effort invariant: never surface post-response audit failures */
+    }
+  };
+  try {
+    after(safeTask);
+  } catch {
+    void safeTask();
+  }
+}
+
+export function writeAuditNonBlocking(input: AuditInput): void {
+  enqueueNonBlockingAudit(() => writeAudit(input));
 }
 
 export async function listAuditLogs(options: {

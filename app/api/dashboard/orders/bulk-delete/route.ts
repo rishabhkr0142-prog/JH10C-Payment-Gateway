@@ -10,6 +10,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/token";
 import { bulkSoftDeleteExpiredOrders } from "@/lib/models/orders";
 import { MAX_BULK_DELETE_ORDER_IDS } from "@/lib/orders/details-core";
 import { clientIp } from "@/lib/rate-limit";
+import { createStepTimer } from "@/lib/perf/timing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,12 +56,14 @@ function enqueueNonBlockingAudit(fn: () => Promise<void>): void {
  * `requireStepUp`, atomic conditional `updateMany`, and non-blocking `after()` audit write.
  */
 export async function POST(request: Request) {
+  const timer = createStepTimer("POST /api/dashboard/orders/bulk-delete");
   // Fast stateless auth check before origin/step-up so unauthenticated callers always get 401
   // without paying a duplicate MongoDB lookup before `requireStepUp`.
   const [merchantToken, discordToken] = await Promise.all([
     verifyMerchantToken(readCookieFromRequest(request, MERCHANT_COOKIE_NAME)),
     verifySessionToken(readCookieFromRequest(request, SESSION_COOKIE_NAME)),
   ]);
+  timer.mark("statelessToken");
   if (!merchantToken && !discordToken) {
     return NextResponse.json(
       { error: "Merchant account unavailable." },
@@ -69,6 +72,7 @@ export async function POST(request: Request) {
   }
 
   const guard = await requireStepUp(request);
+  timer.mark("stepUpAndMerchantRead");
   if (!guard.ok || !guard.merchant || !guard.merchantId) {
     return withNoStore(guard.response!);
   }
@@ -118,6 +122,7 @@ export async function POST(request: Request) {
       merchantId: guard.merchantId,
       deletedBy: actor,
     });
+    timer.mark("bulkUpdate");
 
     const merchantId = guard.merchantId;
     const ip = clientIp(request);
@@ -142,6 +147,8 @@ export async function POST(request: Request) {
         },
       }),
     );
+    timer.mark("enqueueAudit");
+    timer.flush({ status: 200 });
 
     return NextResponse.json(
       {

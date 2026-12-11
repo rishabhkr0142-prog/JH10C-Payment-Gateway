@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSuperAdminSession } from "@/lib/auth/guard";
+import { formatSafeAdminMerchantEmail } from "@/lib/auth/role-core";
 import { findMerchantById, merchantIdString, resolveMerchantStatus } from "@/lib/models/merchants";
 import { merchantTotals } from "@/lib/models/orders";
 import { countUnmatchedPayments } from "@/lib/models/payments";
@@ -34,13 +35,19 @@ export default async function AdminDeleteMerchantPage({
     countUnmatchedPayments(merchantId),
   ]);
 
+  const safeEmail = formatSafeAdminMerchantEmail({
+    id: merchantId,
+    email: merchant.email,
+    googleEmail: merchant.googleEmail,
+  });
+
   if (status === "deleted") {
     return (
       <div className="space-y-6">
         <AdminPageHeader
           eyebrow="Deleted"
           title="Merchant already deleted"
-          description={`${merchant.email} was soft-deleted on ${merchant.deletedAt ? new Date(merchant.deletedAt).toLocaleString("en-IN") : "—"}. The email stays reserved until you permanently delete this merchant from the Deleted tab.`}
+          description={`${safeEmail} was soft-deleted on ${merchant.deletedAt ? new Date(merchant.deletedAt).toLocaleString("en-IN") : "—"}. The email stays reserved until you permanently delete this merchant from the Deleted tab.`}
         />
         <div className="flex flex-wrap gap-2">
           <Link
@@ -71,7 +78,7 @@ export default async function AdminDeleteMerchantPage({
       <DeleteMerchantForm
         merchant={{
           id: merchantId,
-          email: merchant.email,
+          email: safeEmail,
           discordUsername: merchant.discordUsername ?? "",
           discordId: merchant.discordId ?? null,
           upiId: merchant.upiId,

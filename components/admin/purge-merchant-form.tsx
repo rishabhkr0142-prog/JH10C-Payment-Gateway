@@ -192,7 +192,7 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
         title="Confirm permanent delete"
         description="Complete all confirmations below and type the exact merchant email."
       >
-        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        <form onSubmit={onSubmit} autoComplete="off" className="space-y-4" noValidate>
           <fieldset className="space-y-2.5" disabled={submitting || Boolean(successMessage)}>
             <legend className="sr-only">Permanent deletion acknowledgements</legend>
             {PURGE_CONFIRMATION_LABELS.map((label, index) => {
@@ -266,8 +266,12 @@ export function PurgeMerchantForm({ merchant }: { merchant: PurgeMerchantSummary
           <Field label="Reason / internal note (optional)" htmlFor="purge-note">
             <textarea
               id="purge-note"
+              name="adminPurgeNote"
               rows={2}
               maxLength={400}
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
               disabled={submitting || Boolean(successMessage)}
               value={note}
               onChange={(event) => setNote(event.target.value)}
