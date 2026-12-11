@@ -68,28 +68,31 @@ describe("Unified /login, header cleanup, and /signup permanent redirect", () =>
 });
 
 describe("Google button branding asset fallback and honest OAuth scope trust lines", () => {
-  it("uses public/auth/google.svg via next/image when present and renders text-only when absent", () => {
+  it("uses public/auth/google.svg via plain <img> in a 24x24 crop wrapper when present and renders text-only when absent", () => {
     const googleBtnSrc = readRepoFile("components/auth/google-signin-button.tsx");
     const assetHelperSrc = readRepoFile("lib/auth/google-assets.ts");
 
-    assert.equal(googleBtnSrc.includes('import Image from "next/image"'), true);
+    assert.equal(googleBtnSrc.includes('from "next/image"'), false);
+    assert.equal(googleBtnSrc.includes("<img"), true);
     assert.equal(googleBtnSrc.includes('src="/auth/google.svg"'), true);
     assert.equal(googleBtnSrc.includes('aria-hidden="true"'), true);
+    assert.equal(googleBtnSrc.includes('alt=""'), true);
+    assert.equal(googleBtnSrc.includes("h-6 w-6"), true);
+    assert.equal(googleBtnSrc.includes("overflow-hidden"), true);
+    assert.equal(googleBtnSrc.includes("relative"), true);
+    assert.equal(googleBtnSrc.includes("h-10 w-10"), true);
+    assert.equal(googleBtnSrc.includes("-left-2 -top-2"), true);
+    assert.equal(googleBtnSrc.includes("max-w-none"), true);
+    assert.equal(googleBtnSrc.includes("width={40}"), true);
+    assert.equal(googleBtnSrc.includes("height={40}"), true);
     assert.equal(googleBtnSrc.includes("min-h-[52px]"), true);
-    // When showOfficialIcon is false, renders text only (no custom fallback SVG account icon)
-    assert.equal(googleBtnSrc.includes("GenericAccountIcon"), false);
-    assert.equal(
-      googleBtnSrc.includes(") : showOfficialIcon ? ("),
-      true,
-    );
-    assert.equal(
-      googleBtnSrc.includes(") : null}"),
-      true,
-    );
+    assert.equal(googleBtnSrc.includes("bg-white"), true);
+    // When showOfficialIcon is false, renders text only
+    assert.equal(googleBtnSrc.includes(") : showOfficialIcon ? ("), true);
+    assert.equal(googleBtnSrc.includes(") : null}"), true);
 
     const diskAssetExists = existsSync(path.resolve(process.cwd(), "public", "auth", "google.svg"));
     assert.equal(assetHelperSrc.includes('"public", "auth", "google.svg"'), true);
-    // Verify current disk check returns boolean without throwing
     assert.equal(typeof diskAssetExists, "boolean");
   });
 

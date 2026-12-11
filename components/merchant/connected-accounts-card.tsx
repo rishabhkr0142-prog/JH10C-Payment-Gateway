@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { GoogleAuthNotice } from "@/components/auth/google-signin-button";
+import { GoogleAuthNotice, GoogleTileIcon } from "@/components/auth/google-signin-button";
 import { TwoFactorSetupNotice, useStepUpAction } from "@/components/merchant/step-up-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -180,16 +180,7 @@ export function ConnectedAccountsCard({
         <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              {showOfficialGoogleIcon ? (
-                <img
-                  src="/auth/google.svg"
-                  alt=""
-                  width={16}
-                  height={16}
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0"
-                />
-              ) : null}
+              {showOfficialGoogleIcon ? <GoogleTileIcon /> : null}
               <span className="text-[13.5px] font-medium text-fg">Google</span>
               <Badge tone={googleLinked ? "solid" : "line"}>
                 {googleLinked ? "Connected" : "Not connected"}

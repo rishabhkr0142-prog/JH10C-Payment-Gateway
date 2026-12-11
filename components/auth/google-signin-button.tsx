@@ -1,16 +1,35 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
+ * Crops Google's official 40x40 icon tile down to 24x24 (removing tile padding/border)
+ * via plain <img> so the file in `public/auth/google.svg` is never altered or traced.
+ */
+export function GoogleTileIcon() {
+  return (
+    <span className="relative inline-block h-6 w-6 shrink-0 overflow-hidden" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/auth/google.svg"
+        alt=""
+        aria-hidden="true"
+        width={40}
+        height={40}
+        className="pointer-events-none absolute -left-2 -top-2 h-10 w-10 max-w-none select-none"
+      />
+    </span>
+  );
+}
+
+/**
  * Official-compliant "Continue with Google" button:
- * - 52px high, rounded-xl, full width, neutral white surface for crisp readability across all themes.
- * - Loads `public/auth/google.svg` with `next/image` (`alt=""`, `aria-hidden`) ONLY when
- *   `showOfficialIcon` is verified true on the server. When the asset is absent, renders text only.
- * - Shows a subtle loading state on click so users get immediate feedback while redirecting.
+ * - 52px high (lg), rounded-xl, full width, white (#fff) surface, dark text, 1px neutral border.
+ * - Renders `GoogleTileIcon` (`public/auth/google.svg`) ONLY when verified on disk;
+ *   if absent, renders text only.
+ * - Shows a subtle loading spinner state on click while redirecting.
  */
 export function GoogleSignInButton({
   href = "/api/auth/google/start?returnTo=%2Fdashboard",
@@ -57,14 +76,7 @@ export function GoogleSignInButton({
       {navigating ? (
         <ButtonSpinner className="h-[18px] w-[18px] text-[#3c4043]" />
       ) : showOfficialIcon ? (
-        <Image
-          src="/auth/google.svg"
-          alt=""
-          aria-hidden="true"
-          width={18}
-          height={18}
-          className="h-[18px] w-[18px] shrink-0"
-        />
+        <GoogleTileIcon />
       ) : null}
       <span>{navigating ? "Redirecting to Google…" : label}</span>
     </a>
